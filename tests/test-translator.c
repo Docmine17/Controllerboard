@@ -1,0 +1,276 @@
+#include "cb-translator.h"
+
+#include <glib.h>
+#include <linux/input-event-codes.h>
+#include <math.h>
+#include <string.h>
+
+typedef enum {
+  MOCK_EV_KEY = 0,
+  MOCK_EV_MOUSE_BTN,
+  MOCK_EV_MOTION,
+  MOCK_EV_SCROLL,
+} MockEventKind;
+
+typedef struct {
+  MockEventKind kind;
+  uint32_t code;
+  bool pressed;
+  double dx;
+  double dy;
+  CbScrollDir scroll_dir;
+  int scroll_steps;
+} MockEvent;
+
+typedef struct {
+  MockEvent events[64];
+  size_t count;
+} MockRecorder;
+
+static void
+rec_key(void *user_data, uint32_t code, bool pressed)
+{
+  MockRecorder *rec = user_data;
+  g_assert_cmpuint(rec->count, <, G_N_ELEMENTS(rec->events));
+  rec->events[rec->count++] = (MockEvent){
+    .kind = MOCK_EV_KEY,
+    .code = code,
+    .pressed = pressed,
+  };
+}
+
+static void
+rec_mouse_btn(void *user_data, uint32_t btn, bool pressed)
+{
+  MockRecorder *rec = user_data;
+  g_assert_cmpuint(rec->count, <, G_N_ELEMENTS(rec->events));
+  rec->events[rec->count++] = (MockEvent){
+    .kind = MOCK_EV_MOUSE_BTN,
+    .code = btn,
+    .pressed = pressed,
+  };
+}
+
+static void
+rec_motion(void *user_data, double dx, double dy)
+{
+  MockRecorder *rec = user_data;
+  g_assert_cmpuint(rec->count, <, G_N_ELEMENTS(rec->events));
+  rec->events[rec->count++] = (MockEvent){
+    .kind = MOCK_EV_MOTION,
+    .dx = dx,
+    .dy = dy,
+  };
+}
+
+static void
+rec_scroll(void *user_data, CbScrollDir dir, int steps)
+{
+  MockRecorder *rec = user_data;
+  g_assert_cmpuint(rec->count, <, G_N_ELEMENTS(rec->events));
+  rec->events[rec->count++] = (MockEvent){
+    .kind = MOCK_EV_SCROLL,
+    .scroll_dir = dir,
+    .scroll_steps = steps,
+  };
+}
+
+static const CbInputSink MOCK_SINK = {
+  .send_key = rec_key,
+  .send_mouse_button = rec_mouse_btn,
+  .send_pointer_motion = rec_motion,
+  .send_scroll = rec_scroll,
+};
+
+static void
+test_basic_key_and_mouse_button(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, cb_action_key(KEY_SPACE)));
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_R2, cb_action_mouse_button(BTN_LEFT)));
+
+  CbProcessedInputState st = {0};
+  st.active[CB_INPUT_SOUTH] = true;
+  st.active[CB_INPUT_R2] = true;
+  cb_translator_update(&tr, &mapping, &st);
+
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_KEY);
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_SPACE);
+  g_assert_true(rec.events[0].pressed);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_MOUSE_BTN);
+  g_assert_cmpuint(rec.events[1].code, ==, BTN_LEFT);
+  g_assert_true(rec.events[1].pressed);
+
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 3);
+  g_assert_cmpint(rec.events[2].kind, ==, MOCK_EV_KEY);
+  g_assert_cmpuint(rec.events[2].code, ==, KEY_SPACE);
+  g_assert_false(rec.events[2].pressed);
+}
+
+static void
+test_shared_key_refcounting(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, cb_action_key(KEY_SPACE)));
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_R1, cb_action_key(KEY_SPACE)));
+
+  CbProcessedInputState st = {0};
+
+  /* Press SOUTH -> 1 key down */
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_true(rec.events[0].pressed);
+
+  /* Also press R1 (same key) -> no duplicate down */
+  st.active[CB_INPUT_R1] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  /* Release SOUTH while R1 still held -> stays down */
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  /* Release R1 -> single key up */
+  st.active[CB_INPUT_R1] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_SPACE);
+  g_assert_false(rec.events[1].pressed);
+}
+
+static void
+test_mid_hold_remap_safety(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_WEST, cb_action_key(KEY_W)));
+
+  CbProcessedInputState st = {0};
+  st.active[CB_INPUT_WEST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_W);
+  g_assert_true(rec.events[0].pressed);
+
+  /* Remap WEST to KEY_E while WEST is still held */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_WEST, cb_action_key(KEY_E)));
+
+  /* Release WEST -> MUST release original KEY_W, not KEY_E */
+  st.active[CB_INPUT_WEST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_W);
+  g_assert_false(rec.events[1].pressed);
+}
+
+static void
+test_scroll_repeat_and_pointer_tick(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  cb_mapping_config_set_scroll_rate(&mapping, 10.0); /* 10 ticks/s -> 0.10s per step */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_DPAD_UP, cb_action_scroll(CB_SCROLL_UP)));
+
+  CbProcessedInputState st = {0};
+  st.active[CB_INPUT_DPAD_UP] = true;
+  st.mouse_vx = 1000.0;
+  st.mouse_vy = -500.0;
+  cb_translator_update(&tr, &mapping, &st);
+
+  /* Immediate 1 scroll step on press */
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_SCROLL);
+  g_assert_cmpint(rec.events[0].scroll_dir, ==, CB_SCROLL_UP);
+  g_assert_cmpint(rec.events[0].scroll_steps, ==, 1);
+
+  /* Tick 0.05s -> motion (50, -25), scroll accum = 0.05 (no scroll yet) */
+  cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_MOTION);
+  g_assert_cmpfloat_with_epsilon(rec.events[1].dx, 50.0, 1e-4);
+  g_assert_cmpfloat_with_epsilon(rec.events[1].dy, -25.0, 1e-4);
+
+  /* Tick 0.50s -> clamped to 0.05s -> motion (50, -25) + 1 repeated scroll step */
+  cb_translator_tick(&tr, 0.50, &mapping);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_cmpint(rec.events[2].kind, ==, MOCK_EV_MOTION);
+  g_assert_cmpfloat_with_epsilon(rec.events[2].dx, 50.0, 1e-4);
+  g_assert_cmpint(rec.events[3].kind, ==, MOCK_EV_SCROLL);
+  g_assert_cmpint(rec.events[3].scroll_steps, ==, 1);
+
+  /* Idle tick produces zero events */
+  st.active[CB_INPUT_DPAD_UP] = false;
+  st.mouse_vx = 0.0;
+  st.mouse_vy = 0.0;
+  cb_translator_update(&tr, &mapping, &st);
+  size_t before_idle = rec.count;
+  cb_translator_tick(&tr, 0.01, &mapping);
+  g_assert_cmpuint(rec.count, ==, before_idle);
+}
+
+static void
+test_release_all_and_sync_without_emitting(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, cb_action_key(KEY_A)));
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_EAST, cb_action_mouse_button(BTN_RIGHT)));
+
+  CbProcessedInputState st = {0};
+  st.active[CB_INPUT_SOUTH] = true;
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  /* Release all emits both releases */
+  cb_translator_release_all(&tr);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_false(rec.events[2].pressed);
+  g_assert_false(rec.events[3].pressed);
+
+  /* Sync while SOUTH is already held emits nothing on subsequent same-state update */
+  cb_translator_sync_without_emitting(&tr, &st);
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 4);
+}
+
+int
+main(int argc, char *argv[])
+{
+  g_test_init(&argc, &argv, NULL);
+
+  g_test_add_func("/translator/basic_key_and_mouse_button", test_basic_key_and_mouse_button);
+  g_test_add_func("/translator/shared_key_refcounting", test_shared_key_refcounting);
+  g_test_add_func("/translator/mid_hold_remap_safety", test_mid_hold_remap_safety);
+  g_test_add_func("/translator/scroll_repeat_and_pointer_tick", test_scroll_repeat_and_pointer_tick);
+  g_test_add_func("/translator/release_all_and_sync_without_emitting", test_release_all_and_sync_without_emitting);
+
+  return g_test_run();
+}

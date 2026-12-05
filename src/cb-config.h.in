@@ -1,0 +1,5 @@
+#pragma once
+
+#define CB_APP_ID @CB_APP_ID@
+#define CB_VERSION @CB_VERSION@
+#define CB_RESOURCE_PATH @CB_RESOURCE_PATH@

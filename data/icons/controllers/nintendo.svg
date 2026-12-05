@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400">
+  <style>
+    .cb-body { fill: rgba(36, 36, 44, 0.05); stroke: rgba(36, 36, 44, 0.32); stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-body-detail { fill: none; stroke: rgba(36, 36, 44, 0.22); stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-bumper { fill: rgba(36, 36, 44, 0.085); stroke: rgba(36, 36, 44, 0.30); stroke-width: 2.0px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-button { fill: rgba(36, 36, 44, 0.105); stroke: rgba(36, 36, 44, 0.34); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-stick-well { fill: rgba(36, 36, 44, 0.085); stroke: rgba(36, 36, 44, 0.27); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-stick-cap { fill: rgba(36, 36, 44, 0.14); stroke: rgba(36, 36, 44, 0.38); stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-glyph { fill: none; stroke: rgba(36, 36, 44, 0.58); stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-glyph-fill { fill: rgba(36, 36, 44, 0.48); stroke: none; }
+  </style>
+  <!-- Triggers (ZL / ZR) -->
+  <path id="btn-l2" class="cb-bumper" d="M 146,87 C 147,66 153,54 166,53 L 184,53 C 197,54 202,65 202,80 L 146,87 Z"/>
+  <path id="btn-r2" class="cb-bumper" d="M 454,87 C 453,66 447,54 434,53 L 416,53 C 403,54 398,65 398,80 L 454,87 Z"/>
+
+  <!-- Shoulder Bumpers (L / R) -->
+  <path id="btn-l1" class="cb-bumper" d="M 126,113 C 134,89 156,77 188,77 L 214,77 C 222,77 226,82 226,90 L 226,100 C 188,100 152,103 126,113 Z"/>
+  <path id="btn-r1" class="cb-bumper" d="M 474,113 C 466,89 444,77 412,77 L 386,77 C 378,77 374,82 374,90 L 374,100 C 412,100 448,103 474,113 Z"/>
+
+  <!-- Main Switch Pro Controller Body -->
+  <path class="cb-body" d="M 300,96 C 356,96 408,94 448,99 C 478,104 491,134 497,174 C 503,214 516,252 515,290 C 514,326 502,354 482,354 C 460,354 438,334 418,314 C 398,294 352,298 300,298 C 248,298 202,294 182,314 C 162,334 140,354 118,354 C 98,354 86,326 85,290 C 84,252 97,214 103,174 C 109,134 122,104 152,99 C 192,94 244,96 300,96 Z"/>
+
+  <!-- Characteristic Switch Pro Body Details -->
+  <path class="cb-body-detail" d="M 94,221 C 132,237 162,268 182,314"/>
+  <path class="cb-body-detail" d="M 506,221 C 468,237 438,268 418,314"/>
+  <path class="cb-body-detail" d="M 272,104 L 328,104"/>
+
+  <!-- Decorative Capture Button (no ID) -->
+  <rect class="cb-body-detail" x="256" y="174" width="16" height="16" rx="3.2"/>
+  <circle class="cb-body-detail" cx="264" cy="182" r="3.5"/>
+
+  <!-- Decorative 4-LED Player Indicators (no ID) -->
+  <circle class="cb-glyph-fill" cx="285" cy="284" r="2.2"/>
+  <circle class="cb-glyph-fill" cx="295" cy="284" r="2.2"/>
+  <circle class="cb-glyph-fill" cx="305" cy="284" r="2.2"/>
+  <circle class="cb-glyph-fill" cx="315" cy="284" r="2.2"/>
+
+  <!-- Analog Stick Wells -->
+  <circle id="stick-left" class="cb-stick-well" cx="180" cy="174" r="35"/>
+  <circle id="stick-right" class="cb-stick-well" cx="366" cy="248" r="35"/>
+
+  <!-- Analog Stick Caps & Inner Rim Details -->
+  <circle id="btn-l3" class="cb-stick-cap" cx="180" cy="174" r="22"/>
+  <circle class="cb-body-detail" cx="180" cy="174" r="15"/>
+  <circle id="btn-r3" class="cb-stick-cap" cx="366" cy="248" r="22"/>
+  <circle class="cb-body-detail" cx="366" cy="248" r="15"/>
+
+  <!-- Classic Nintendo Plus-Shaped D-Pad -->
+  <path id="btn-dpad-up" class="cb-button" d="M 223,237 L 223,217 Q 223,213 227,213 L 241,213 Q 245,213 245,217 L 245,237 Z"/>
+  <path id="btn-dpad-down" class="cb-button" d="M 223,259 L 245,259 L 245,279 Q 245,283 241,283 L 227,283 Q 223,283 223,279 Z"/>
+  <path id="btn-dpad-left" class="cb-button" d="M 223,237 L 203,237 Q 199,237 199,241 L 199,255 Q 199,259 203,259 L 223,259 Z"/>
+  <path id="btn-dpad-right" class="cb-button" d="M 245,237 L 265,237 Q 269,237 269,241 L 269,255 Q 269,259 265,259 L 245,259 Z"/>
+  <circle class="cb-body-detail" cx="234" cy="248" r="5"/>
+
+  <!-- Face Buttons (Nintendo Layout: X North, B South, Y West, A East) -->
+  <circle id="btn-north" class="cb-button" cx="420" cy="140" r="15.5"/>
+  <circle id="btn-south" class="cb-button" cx="420" cy="208" r="15.5"/>
+  <circle id="btn-west" class="cb-button" cx="386" cy="174" r="15.5"/>
+  <circle id="btn-east" class="cb-button" cx="454" cy="174" r="15.5"/>
+
+  <!-- Center Buttons (Minus, Home, Plus) -->
+  <circle id="btn-back" class="cb-button" cx="256" cy="146" r="10.5"/>
+  <circle id="btn-guide" class="cb-button" cx="300" cy="182" r="13"/>
+  <circle id="btn-start" class="cb-button" cx="344" cy="146" r="10.5"/>
+
+  <!-- D-Pad Directional Glyphs -->
+  <path class="cb-glyph" d="M 230,226 L 234,221.5 L 238,226"/>
+  <path class="cb-glyph" d="M 230,270 L 234,274.5 L 238,270"/>
+  <path class="cb-glyph" d="M 212,244 L 207.5,248 L 212,252"/>
+  <path class="cb-glyph" d="M 256,244 L 260.5,248 L 256,252"/>
+
+  <!-- Face Button Glyphs (X, B, Y, A) -->
+  <path class="cb-glyph" d="M 415.5,134.5 L 424.5,145.5 M 424.5,134.5 L 415.5,145.5"/>
+  <path class="cb-glyph" d="M 416.5,213.5 L 416.5,202.5 L 421,202.5 C 424.2,202.5 424.2,207.8 421,207.8 L 416.5,207.8 M 421,207.8 C 424.8,207.8 424.8,213.5 421.2,213.5 L 416.5,213.5"/>
+  <path class="cb-glyph" d="M 381.5,168.5 L 386,174.2 L 390.5,168.5 M 386,174.2 L 386,179.5"/>
+  <path class="cb-glyph" d="M 449.5,179.5 L 454,168.5 L 458.5,179.5 M 451.1,176.2 L 456.9,176.2"/>
+
+  <!-- Center Button Glyphs (Minus, Home, Plus) -->
+  <path class="cb-glyph" d="M 251.5,146 L 260.5,146"/>
+  <path class="cb-glyph" d="M 293.5,181.5 L 300,175.5 L 306.5,181.5 M 295.5,180 L 295.5,187.5 L 304.5,187.5 L 304.5,180"/>
+  <path class="cb-glyph" d="M 339.5,146 L 348.5,146 M 344,141.5 L 344,150.5"/>
+</svg>

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400">
+  <style>
+    .cb-body { fill: rgba(36, 36, 44, 0.05); stroke: rgba(36, 36, 44, 0.32); stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-body-detail { fill: none; stroke: rgba(36, 36, 44, 0.22); stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-bumper { fill: rgba(36, 36, 44, 0.085); stroke: rgba(36, 36, 44, 0.30); stroke-width: 2.0px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-button { fill: rgba(36, 36, 44, 0.105); stroke: rgba(36, 36, 44, 0.34); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-stick-well { fill: rgba(36, 36, 44, 0.085); stroke: rgba(36, 36, 44, 0.27); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-stick-cap { fill: rgba(36, 36, 44, 0.14); stroke: rgba(36, 36, 44, 0.38); stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-glyph { fill: none; stroke: rgba(36, 36, 44, 0.58); stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-glyph-fill { fill: rgba(36, 36, 44, 0.48); stroke: none; }
+  </style>
+  <!-- Triggers (L2 / R2) -->
+  <path id="btn-l2" class="cb-bumper" d="M 144 83 C 146 65 152 54 163 54 L 177 54 C 188 54 194 65 196 81 Z"/>
+  <path id="btn-r2" class="cb-bumper" d="M 456 83 C 454 65 448 54 437 54 L 423 54 C 412 54 406 65 404 81 Z"/>
+
+  <!-- Bumpers (L1 / R1) -->
+  <path id="btn-l1" class="cb-bumper" d="M 124 108 C 127 88 140 76 164 76 L 186 76 C 204 76 215 84 220 99 L 220 101 C 202 100 184 99 168 99 C 148 99 134 103 124 108 Z"/>
+  <path id="btn-r1" class="cb-bumper" d="M 476 108 C 473 88 460 76 436 76 L 414 76 C 396 76 385 84 380 99 L 380 101 C 398 100 416 99 432 99 C 452 99 466 103 476 108 Z"/>
+
+  <!-- Main DualSense Body Silhouette -->
+  <path class="cb-body" d="M 300 98 L 368 98 C 394 98 412 95 432 95 C 464 95 488 110 498 144 C 508 178 518 242 518 286 C 518 324 506 358 486 358 C 466 358 456 344 442 322 C 428 300 414 298 382 298 C 350 298 328 295 300 295 C 272 295 250 298 218 298 C 186 298 172 300 158 322 C 144 344 134 358 114 358 C 94 358 82 324 82 286 C 82 242 92 178 102 144 C 112 110 136 95 168 95 C 188 95 206 98 232 98 Z"/>
+
+  <!-- DualSense Shell Details (Touchpad, Two-Tone Grip Seams, Speaker, Mute Bar) -->
+  <path class="cb-body-detail" d="M 244 106 L 356 106 Q 365 106 364 115 L 357 175 Q 356 184 347 184 L 253 184 Q 244 184 243 175 L 236 115 Q 235 106 244 106 Z"/>
+  <path class="cb-body-detail" d="M 246 184 C 220 190 200 212 192 246 C 186 272 180 292 171 307"/>
+  <path class="cb-body-detail" d="M 354 184 C 380 190 400 212 408 246 C 414 272 420 292 429 307"/>
+  <circle class="cb-glyph-fill" cx="290" cy="198" r="1.3"/>
+  <circle class="cb-glyph-fill" cx="295" cy="198" r="1.3"/>
+  <circle class="cb-glyph-fill" cx="300" cy="198" r="1.3"/>
+  <circle class="cb-glyph-fill" cx="305" cy="198" r="1.3"/>
+  <circle class="cb-glyph-fill" cx="310" cy="198" r="1.3"/>
+  <path class="cb-body-detail" d="M 292 249 L 308 249"/>
+
+  <!-- Analog Stick Wells -->
+  <circle id="stick-left" class="cb-stick-well" cx="234" cy="248" r="35"/>
+  <circle id="stick-right" class="cb-stick-well" cx="366" cy="248" r="35"/>
+
+  <!-- Analog Stick Caps & Inner Detail Rings -->
+  <circle id="btn-l3" class="cb-stick-cap" cx="234" cy="248" r="22"/>
+  <circle class="cb-body-detail" cx="234" cy="248" r="15"/>
+  <circle id="btn-r3" class="cb-stick-cap" cx="366" cy="248" r="22"/>
+  <circle class="cb-body-detail" cx="366" cy="248" r="15"/>
+
+  <!-- D-Pad (4 Separate DualSense Directional Buttons) -->
+  <path id="btn-dpad-up" class="cb-button" d="M 169 134 L 183 134 Q 188 134 188 139 L 188 156 Q 188 159 185.5 161.2 L 178.2 167.7 Q 176 169.5 173.8 167.7 L 166.5 161.2 Q 164 159 164 156 L 164 139 Q 164 134 169 134 Z"/>
+  <path id="btn-dpad-down" class="cb-button" d="M 169 222 L 183 222 Q 188 222 188 217 L 188 200 Q 188 197 185.5 194.8 L 178.2 188.3 Q 176 186.5 173.8 188.3 L 166.5 194.8 Q 164 197 164 200 L 164 217 Q 164 222 169 222 Z"/>
+  <path id="btn-dpad-left" class="cb-button" d="M 132 171 L 132 185 Q 132 190 137 190 L 154 190 Q 157 190 159.2 187.5 L 165.7 180.2 Q 167.5 178 165.7 175.8 L 159.2 168.5 Q 157 166 154 166 L 137 166 Q 132 166 132 171 Z"/>
+  <path id="btn-dpad-right" class="cb-button" d="M 220 171 L 220 185 Q 220 190 215 190 L 198 190 Q 195 190 192.8 187.5 L 186.3 180.2 Q 184.5 178 186.3 175.8 L 192.8 168.5 Q 195 166 198 166 L 215 166 Q 220 166 220 171 Z"/>
+
+  <!-- Center Buttons (Create / Options / PS Home) -->
+  <rect id="btn-back" class="cb-button" x="211" y="117" width="10" height="22" rx="5" ry="5"/>
+  <rect id="btn-start" class="cb-button" x="379" y="117" width="10" height="22" rx="5" ry="5"/>
+  <circle id="btn-guide" class="cb-button" cx="300" cy="224" r="13"/>
+
+  <!-- Face Buttons (Triangle / Cross / Square / Circle) -->
+  <circle id="btn-north" class="cb-button" cx="424" cy="144" r="15.5"/>
+  <circle id="btn-south" class="cb-button" cx="424" cy="212" r="15.5"/>
+  <circle id="btn-west" class="cb-button" cx="390" cy="178" r="15.5"/>
+  <circle id="btn-east" class="cb-button" cx="458" cy="178" r="15.5"/>
+
+  <!-- Glyphs -->
+  <path class="cb-glyph" d="M 172 150 L 176 146 L 180 150"/>
+  <path class="cb-glyph" d="M 172 206 L 176 210 L 180 206"/>
+  <path class="cb-glyph" d="M 148 174 L 144 178 L 148 182"/>
+  <path class="cb-glyph" d="M 204 174 L 208 178 L 204 182"/>
+
+  <path class="cb-glyph" d="M 298.5 230.5 L 298.5 217.5 L 302.5 218.5 C 305.5 219.3 305.5 223.7 302.5 224.5 L 298.5 225 M 293.5 228.5 L 296.5 227.5 M 301.5 229.2 L 306.5 227.5"/>
+
+  <path class="cb-glyph" d="M 424 136.5 L 431 148.5 L 417 148.5 Z"/>
+  <path class="cb-glyph" d="M 418.2 206.2 L 429.8 217.8 M 429.8 206.2 L 418.2 217.8"/>
+  <rect class="cb-glyph" x="384" y="172" width="12" height="12"/>
+  <circle class="cb-glyph" cx="458" cy="178" r="6.8"/>
+</svg>

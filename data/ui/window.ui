@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.12"/>
+  <requires lib="Adw" version="1.5"/>
+
+  <template class="CbWindow" parent="AdwApplicationWindow">
+    <property name="title">Controllerboard</property>
+    <property name="default-width">960</property>
+    <property name="default-height">640</property>
+    <property name="width-request">640</property>
+    <property name="height-request">480</property>
+
+    <property name="content">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar">
+            <child type="start">
+              <object class="GtkDropDown" id="controller_dropdown">
+                <property name="visible">false</property>
+                <property name="tooltip-text">Select active controller</property>
+                <style>
+                  <class name="controller-dropdown"/>
+                </style>
+              </object>
+            </child>
+
+            <property name="title-widget">
+              <object class="AdwWindowTitle" id="window_title">
+                <property name="title">Controllerboard</property>
+                <property name="subtitle">No controller connected</property>
+              </object>
+            </property>
+
+            <child type="end">
+              <object class="GtkMenuButton" id="menu_button">
+                <property name="icon-name">open-menu-symbolic</property>
+                <property name="menu-model">primary_menu</property>
+                <property name="primary">true</property>
+                <property name="tooltip-text">Main Menu</property>
+              </object>
+            </child>
+
+            <child type="end">
+              <object class="GtkSwitch" id="enable_switch">
+                <property name="valign">center</property>
+                <property name="sensitive">false</property>
+                <property name="tooltip-text">Enable gamepad-to-input translation</property>
+              </object>
+            </child>
+
+            <child type="end">
+              <object class="GtkLabel" id="portal_badge">
+                <property name="label">Portal Inactive</property>
+                <property name="valign">center</property>
+                <property name="tooltip-text">Desktop RemoteDesktop portal status</property>
+                <style>
+                  <class name="portal-badge"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+
+        <property name="content">
+          <object class="AdwToastOverlay" id="toast_overlay">
+            <property name="child">
+              <object class="GtkStack" id="main_stack">
+                <property name="transition-type">crossfade</property>
+
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">empty</property>
+                    <property name="child">
+                      <object class="AdwStatusPage">
+                        <property name="icon-name">input-gaming-symbolic</property>
+                        <property name="title">No Controller Connected</property>
+                        <property name="description">Connect an Xbox, PlayStation, or Nintendo controller to configure keyboard and mouse mappings.</property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">canvas</property>
+                    <property name="child">
+                      <object class="GtkBox" id="canvas_container">
+                        <property name="orientation">vertical</property>
+                        <property name="hexpand">true</property>
+                        <property name="vexpand">true</property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </property>
+  </template>
+
+  <menu id="primary_menu">
+    <section>
+      <item>
+        <attribute name="label">Input Settings…</attribute>
+        <attribute name="action">win.settings</attribute>
+      </item>
+      <item>
+        <attribute name="label">Reset Mappings…</attribute>
+        <attribute name="action">win.reset-mappings</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label">About Controllerboard</attribute>
+        <attribute name="action">app.about</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label">Quit</attribute>
+        <attribute name="action">app.quit</attribute>
+      </item>
+    </section>
+  </menu>
+</interface>

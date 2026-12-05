@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/org/controllerboard/Controllerboard">
+    <file>style.css</file>
+    <file preprocess="xml-stripblanks">ui/window.ui</file>
+    <file preprocess="xml-stripblanks">icons/controllers/xbox.svg</file>
+    <file preprocess="xml-stripblanks">icons/controllers/playstation.svg</file>
+    <file preprocess="xml-stripblanks">icons/controllers/nintendo.svg</file>
+  </gresource>
+</gresources>

@@ -1,0 +1,66 @@
+#pragma once
+
+#include "cb-input-processor.h"
+#include "cb-mapping.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+  void (*send_key)(void *user_data, uint32_t evdev_keycode, bool pressed);
+  void (*send_mouse_button)(void *user_data, uint32_t evdev_button, bool pressed);
+  void (*send_pointer_motion)(void *user_data, double dx, double dy);
+  void (*send_scroll)(void *user_data, CbScrollDir dir, int steps);
+} CbInputSink;
+
+typedef struct {
+  CbInputSink sink;
+  void *sink_user_data;
+
+  bool prev_active[CB_INPUT_COUNT];
+  CbAction held_actions[CB_INPUT_COUNT];
+  double scroll_accum[CB_INPUT_COUNT];
+
+  double mouse_vx;
+  double mouse_vy;
+} CbTranslator;
+
+void cb_translator_init(CbTranslator *self,
+                        const CbInputSink *sink,
+                        void *sink_user_data);
+
+/**
+ * Process a new logical input state snapshot against the active mapping,
+ * emitting press/release events (with refcounting for shared keys/buttons)
+ * and updating continuous pointer velocity.
+ */
+void cb_translator_update(CbTranslator *self,
+                          const CbMappingConfig *mapping,
+                          const CbProcessedInputState *state);
+
+/**
+ * Advance time-based outputs (smooth analog-stick pointer motion and held
+ * scroll button repeat). dt_sec is defensively clamped to [0.0, 0.05].
+ */
+void cb_translator_tick(CbTranslator *self,
+                        double dt_sec,
+                        const CbMappingConfig *mapping);
+
+/**
+ * Release every currently held virtual keyboard key and mouse button cleanly,
+ * and clear held scroll accumulators and pointer velocity.
+ */
+void cb_translator_release_all(CbTranslator *self);
+
+/**
+ * Clear internal state without emitting events (used when the server/compositor
+ * has already reset virtual input state, e.g. on EI pause/disconnect).
+ */
+void cb_translator_reset_state(CbTranslator *self);
+
+/**
+ * Synchronize prev_active[] from state without emitting any presses (used when
+ * resuming translation after a temporary pause such as the binding dialog).
+ */
+void cb_translator_sync_without_emitting(CbTranslator *self,
+                                         const CbProcessedInputState *state);

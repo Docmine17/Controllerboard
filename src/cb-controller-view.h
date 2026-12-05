@@ -1,0 +1,23 @@
+#pragma once
+
+#include "cb-input-processor.h"
+#include "cb-mapping.h"
+
+#include <gtk/gtk.h>
+
+G_BEGIN_DECLS
+
+#define CB_TYPE_CONTROLLER_VIEW (cb_controller_view_get_type())
+G_DECLARE_FINAL_TYPE(CbControllerView, cb_controller_view, CB, CONTROLLER_VIEW, GtkWidget)
+
+GtkWidget *cb_controller_view_new(void);
+
+void cb_controller_view_set_layout(CbControllerView *self,
+                                   CbControllerLayout layout);
+void cb_controller_view_set_mapping(CbControllerView *self,
+                                    const CbMappingConfig *mapping);
+void cb_controller_view_set_input_state(CbControllerView *self,
+                                        const CbProcessedInputState *state);
+void cb_controller_view_refresh_mapping(CbControllerView *self);
+
+G_END_DECLS
