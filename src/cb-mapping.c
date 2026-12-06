@@ -353,6 +353,7 @@ cb_mapping_config_reset(CbMappingConfig *mapping)
 
   mapping->trigger_threshold = CB_TRIGGER_THRESHOLD_DEFAULT;
   mapping->scroll_rate = CB_SCROLL_RATE_DEFAULT;
+  mapping->scroll_repeat_delay_ms = CB_SCROLL_DELAY_DEFAULT;
 }
 
 bool
@@ -365,6 +366,9 @@ cb_mapping_config_set_binding(CbMappingConfig *mapping,
 
   if (!cb_action_is_valid(&action))
     return false;
+
+  if (action.type == CB_ACTION_NONE)
+    action.no_repeat = false;
 
   mapping->bindings[input] = action;
   return true;
@@ -443,6 +447,18 @@ cb_mapping_config_set_scroll_rate(CbMappingConfig *mapping, double rate)
                                          CB_SCROLL_RATE_DEFAULT,
                                          CB_SCROLL_RATE_MIN,
                                          CB_SCROLL_RATE_MAX);
+}
+
+void
+cb_mapping_config_set_scroll_repeat_delay_ms(CbMappingConfig *mapping,
+                                             double delay_ms)
+{
+  g_return_if_fail(mapping != NULL);
+
+  mapping->scroll_repeat_delay_ms = sanitize_double(delay_ms,
+                                                    CB_SCROLL_DELAY_DEFAULT,
+                                                    CB_SCROLL_DELAY_MIN,
+                                                    CB_SCROLL_DELAY_MAX);
 }
 
 bool
@@ -567,6 +583,8 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
   json_builder_add_double_value(builder, cfg->mapping.trigger_threshold);
   json_builder_set_member_name(builder, "scroll_rate");
   json_builder_add_double_value(builder, cfg->mapping.scroll_rate);
+  json_builder_set_member_name(builder, "scroll_repeat_delay_ms");
+  json_builder_add_double_value(builder, cfg->mapping.scroll_repeat_delay_ms);
 
   json_builder_set_member_name(builder, "sticks");
   json_builder_begin_object(builder);
@@ -608,6 +626,10 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
       case CB_ACTION_NONE:
       default:
         break;
+    }
+    if (action->no_repeat) {
+      json_builder_set_member_name(builder, "no_repeat");
+      json_builder_add_boolean_value(builder, TRUE);
     }
     json_builder_end_object(builder);
   }
@@ -656,6 +678,23 @@ json_object_get_safe_double(JsonObject *obj, const char *member, double *out_val
     return false;
 
   *out_val = val;
+  return true;
+}
+
+static bool
+json_object_get_safe_bool(JsonObject *obj, const char *member, bool *out_val)
+{
+  if (!json_object_has_member(obj, member))
+    return false;
+
+  JsonNode *node = json_object_get_member(obj, member);
+  if (node == NULL || !JSON_NODE_HOLDS_VALUE(node))
+    return false;
+
+  if (json_node_get_value_type(node) != G_TYPE_BOOLEAN)
+    return false;
+
+  *out_val = json_node_get_boolean(node) != FALSE;
   return true;
 }
 
@@ -753,6 +792,8 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
       cb_mapping_config_set_trigger_threshold(&tmp->mapping, val);
     if (json_object_get_safe_double(mapping_obj, "scroll_rate", &val))
       cb_mapping_config_set_scroll_rate(&tmp->mapping, val);
+    if (json_object_get_safe_double(mapping_obj, "scroll_repeat_delay_ms", &val))
+      cb_mapping_config_set_scroll_repeat_delay_ms(&tmp->mapping, val);
 
     JsonObject *sticks_obj = json_object_get_safe_object(mapping_obj, "sticks");
     if (sticks_obj != NULL) {
@@ -773,28 +814,36 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
         if (act_obj == NULL)
           continue;
 
+        bool no_repeat = false;
+        json_object_get_safe_bool(act_obj, "no_repeat", &no_repeat);
+
         const char *type_str = json_object_get_safe_string(act_obj, "type");
         if (g_strcmp0(type_str, "key") == 0) {
           const char *code_str = json_object_get_safe_string(act_obj, "code");
           uint32_t code = 0;
           if (cb_keycode_from_name(code_str, &code) &&
-              cb_keycode_is_valid_key(code))
-            cb_mapping_config_set_binding(&tmp->mapping, input_id, cb_action_key(code));
+              cb_keycode_is_valid_key(code)) {
+            CbAction act = cb_action_key(code);
+            act.no_repeat = no_repeat;
+            cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
+          }
         } else if (g_strcmp0(type_str, "mouse_button") == 0) {
           const char *code_str = json_object_get_safe_string(act_obj, "code");
           uint32_t code = 0;
           if (cb_keycode_from_name(code_str, &code) &&
-              cb_keycode_is_valid_mouse_button(code))
-            cb_mapping_config_set_binding(&tmp->mapping,
-                                          input_id,
-                                          cb_action_mouse_button(code));
+              cb_keycode_is_valid_mouse_button(code)) {
+            CbAction act = cb_action_mouse_button(code);
+            act.no_repeat = no_repeat;
+            cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
+          }
         } else if (g_strcmp0(type_str, "scroll") == 0) {
           const char *dir_str = json_object_get_safe_string(act_obj, "direction");
           CbScrollDir dir;
-          if (scroll_dir_from_string(dir_str, &dir))
-            cb_mapping_config_set_binding(&tmp->mapping,
-                                          input_id,
-                                          cb_action_scroll(dir));
+          if (scroll_dir_from_string(dir_str, &dir)) {
+            CbAction act = cb_action_scroll(dir);
+            act.no_repeat = no_repeat;
+            cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
+          }
         }
       }
     }

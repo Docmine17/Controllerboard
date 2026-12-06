@@ -276,6 +276,7 @@ populate_rail(CbControllerView *self,
   }
 
   double y = top_y + fmax(0.0, (avail_h - needed) * 0.5);
+  size_t rail_start = self->callout_count;
 
   for (size_t i = 0; i < count && self->callout_count < CB_MAX_CALLOUTS; i++) {
     if (specs[i].group_break_before && i > 0)
@@ -311,6 +312,46 @@ populate_rail(CbControllerView *self,
       item->elbow_x = item->pill_x - elbow_tail;
 
     y += pill_h + base_gap;
+  }
+
+  /* Geometric anti-crossing pass for adjacent equal-Y anchors (e.g. X/B, Left/Right):
+   * orient near-side vs far-side order based on whether the pills sit above or below anchor_y. */
+  for (size_t k = rail_start; k + 1 < self->callout_count; k++) {
+    CalloutItem *a = &self->callouts[k];
+    CalloutItem *b = &self->callouts[k + 1];
+    if (a->is_stick_mouse || b->is_stick_mouse)
+      continue;
+    if (fabs(a->anchor_y - b->anchor_y) >= 1.0)
+      continue;
+
+    double mid_ey = (a->elbow_y + b->elbow_y) * 0.5;
+    bool pills_below = (mid_ey > a->anchor_y);
+    bool should_swap = false;
+
+    if (side == CALLOUT_SIDE_RIGHT) {
+      should_swap = pills_below ? (a->anchor_x < b->anchor_x)
+                                : (a->anchor_x > b->anchor_x);
+    } else if (side == CALLOUT_SIDE_LEFT) {
+      should_swap = pills_below ? (a->anchor_x > b->anchor_x)
+                                : (a->anchor_x < b->anchor_x);
+    }
+
+    if (should_swap) {
+      CbInputId tmp_id = a->input_id;
+      const char *tmp_tag = a->prefix_tag;
+      double tmp_ax = a->anchor_x;
+      double tmp_ay = a->anchor_y;
+
+      a->input_id = b->input_id;
+      a->prefix_tag = b->prefix_tag;
+      a->anchor_x = b->anchor_x;
+      a->anchor_y = b->anchor_y;
+
+      b->input_id = tmp_id;
+      b->prefix_tag = tmp_tag;
+      b->anchor_x = tmp_ax;
+      b->anchor_y = tmp_ay;
+    }
   }
 }
 
@@ -1013,12 +1054,17 @@ on_query_tooltip(GtkWidget *widget,
 
   const char *name = cb_input_id_get_display_name(self->layout, input);
   g_autofree char *bound = NULL;
-  if (self->mapping != NULL)
-    bound = cb_action_format_label(cb_mapping_config_get_binding(self->mapping, input));
+  bool no_repeat = false;
+  if (self->mapping != NULL) {
+    const CbAction *act = cb_mapping_config_get_binding(self->mapping, input);
+    bound = cb_action_format_label(act);
+    no_repeat = (act != NULL && act->type != CB_ACTION_NONE && act->no_repeat);
+  }
 
-  g_autofree char *text = g_strdup_printf("%s — %s\nClick to edit binding",
+  g_autofree char *text = g_strdup_printf("%s — %s%s\nClick to edit binding",
                                           name,
-                                          bound != NULL ? bound : "Unmapped");
+                                          bound != NULL ? bound : "Unmapped",
+                                          no_repeat ? " (No repeat)" : "");
   gtk_tooltip_set_text(tooltip, text);
   return TRUE;
 }

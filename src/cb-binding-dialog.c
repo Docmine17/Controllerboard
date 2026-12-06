@@ -18,6 +18,7 @@ struct _CbBindingDialog {
   GtkWidget *capture_card;
   GtkLabel *capture_status_label;
   GtkToggleButton *capture_toggle;
+  GtkSwitch *no_repeat_switch;
 };
 
 enum {
@@ -35,12 +36,41 @@ commit_action(CbBindingDialog *self, CbAction action)
   if (self->committed)
     return;
 
+  if (action.type != CB_ACTION_NONE && self->no_repeat_switch != NULL)
+    action.no_repeat = gtk_switch_get_active(self->no_repeat_switch) != FALSE;
+  else
+    action.no_repeat = false;
+
   self->committed = true;
   self->listening = false;
   self->has_pending_modifier = false;
 
   g_signal_emit(self, signals[SIGNAL_ACTION_SELECTED], 0, &action);
   adw_dialog_close(ADW_DIALOG(self));
+}
+
+static void
+on_dialog_closed(AdwDialog *dialog G_GNUC_UNUSED, gpointer user_data)
+{
+  CbBindingDialog *self = CB_BINDING_DIALOG(user_data);
+
+  /* Runs before CbWindow::on_active_dialog_closed: if the user only toggled
+   * "Disable repeat" on an already-mapped input and clicked ×, persist it. */
+  if (self->committed ||
+      self->current_action.type == CB_ACTION_NONE ||
+      self->no_repeat_switch == NULL) {
+    return;
+  }
+
+  bool want_no_repeat = gtk_switch_get_active(self->no_repeat_switch) != FALSE;
+  if (want_no_repeat == self->current_action.no_repeat)
+    return;
+
+  self->committed = true;
+  self->listening = false;
+  CbAction updated = self->current_action;
+  updated.no_repeat = want_no_repeat;
+  g_signal_emit(self, signals[SIGNAL_ACTION_SELECTED], 0, &updated);
 }
 
 static void
@@ -59,7 +89,7 @@ update_capture_ui(CbBindingDialog *self)
       gtk_label_set_text(self->capture_status_label, msg);
     } else {
       gtk_label_set_text(self->capture_status_label,
-                         "Press any key to bind… (click × to cancel)");
+                         "Press any key to bind… (click × to close)");
     }
     if (self->capture_toggle != NULL)
       gtk_button_set_label(GTK_BUTTON(self->capture_toggle), "Pause");
@@ -210,20 +240,56 @@ build_dialog_ui(CbBindingDialog *self)
                                  GTK_POLICY_AUTOMATIC);
   gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scrolled), TRUE);
 
-  GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+  GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
   gtk_widget_set_margin_start(content, 20);
   gtk_widget_set_margin_end(content, 20);
-  gtk_widget_set_margin_top(content, 12);
-  gtk_widget_set_margin_bottom(content, 20);
+  gtk_widget_set_margin_top(content, 8);
+  gtk_widget_set_margin_bottom(content, 12);
 
   /* Current binding status */
   g_autofree char *cur_label = cb_action_format_label(&self->current_action);
-  g_autofree char *cur_text = g_strdup_printf("Current binding: %s",
-                                              cur_label != NULL ? cur_label : "Unmapped");
+  g_autofree char *cur_text = NULL;
+  if (cur_label != NULL && self->current_action.no_repeat)
+    cur_text = g_strdup_printf("Current binding: %s (No repeat)", cur_label);
+  else
+    cur_text = g_strdup_printf("Current binding: %s",
+                               cur_label != NULL ? cur_label : "Unmapped");
   GtkWidget *cur_lbl = gtk_label_new(cur_text);
   gtk_label_set_xalign(GTK_LABEL(cur_lbl), 0.0f);
   gtk_widget_add_css_class(cur_lbl, "dim-label");
   gtk_box_append(GTK_BOX(content), cur_lbl);
+
+  /* Per-button repeat option (explicit GtkSwitch so it never steals capture focus) */
+  GtkWidget *repeat_card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+  gtk_widget_add_css_class(repeat_card, "card");
+  gtk_widget_add_css_class(repeat_card, "option-card");
+
+  GtkWidget *repeat_text_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+  gtk_widget_set_hexpand(repeat_text_box, TRUE);
+
+  GtkWidget *repeat_title = gtk_label_new("Disable repeat (single tap)");
+  gtk_label_set_xalign(GTK_LABEL(repeat_title), 0.0f);
+  gtk_widget_add_css_class(repeat_title, "heading");
+
+  GtkWidget *repeat_sub = gtk_label_new(
+    "Send a single press instead of holding or repeating");
+  gtk_label_set_xalign(GTK_LABEL(repeat_sub), 0.0f);
+  gtk_label_set_wrap(GTK_LABEL(repeat_sub), TRUE);
+  gtk_widget_add_css_class(repeat_sub, "dim-label");
+  gtk_widget_add_css_class(repeat_sub, "caption");
+
+  gtk_box_append(GTK_BOX(repeat_text_box), repeat_title);
+  gtk_box_append(GTK_BOX(repeat_text_box), repeat_sub);
+
+  GtkWidget *no_repeat_sw = gtk_switch_new();
+  gtk_widget_set_valign(no_repeat_sw, GTK_ALIGN_CENTER);
+  gtk_widget_set_focus_on_click(no_repeat_sw, FALSE);
+  gtk_switch_set_active(GTK_SWITCH(no_repeat_sw), self->current_action.no_repeat);
+  self->no_repeat_switch = GTK_SWITCH(no_repeat_sw);
+
+  gtk_box_append(GTK_BOX(repeat_card), repeat_text_box);
+  gtk_box_append(GTK_BOX(repeat_card), no_repeat_sw);
+  gtk_box_append(GTK_BOX(content), repeat_card);
 
   /* Section 1: Keyboard Capture */
   gtk_box_append(GTK_BOX(content), make_section_heading("Keyboard Key"));
@@ -350,16 +416,24 @@ build_dialog_ui(CbBindingDialog *self)
   }
   gtk_box_append(GTK_BOX(content), scroll_box);
 
-  /* Clear binding action */
+  /* Pinned bottom bar for Clear Binding (never clips even at 640x480) */
+  GtkWidget *bottom_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_set_margin_start(bottom_box, 20);
+  gtk_widget_set_margin_end(bottom_box, 20);
+  gtk_widget_set_margin_top(bottom_box, 8);
+  gtk_widget_set_margin_bottom(bottom_box, 12);
+
   GtkWidget *clear_btn = gtk_button_new_with_label("Clear Binding");
   gtk_widget_add_css_class(clear_btn, "destructive-action");
-  gtk_widget_set_margin_top(clear_btn, 4);
+  gtk_widget_set_hexpand(clear_btn, TRUE);
+  gtk_widget_set_focus_on_click(clear_btn, FALSE);
   gtk_widget_set_sensitive(clear_btn, self->current_action.type != CB_ACTION_NONE);
   g_signal_connect(clear_btn, "clicked", G_CALLBACK(on_clear_clicked), self);
-  gtk_box_append(GTK_BOX(content), clear_btn);
+  gtk_box_append(GTK_BOX(bottom_box), clear_btn);
 
   gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), content);
   adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), scrolled);
+  adw_toolbar_view_add_bottom_bar(ADW_TOOLBAR_VIEW(toolbar), bottom_box);
   adw_dialog_set_child(ADW_DIALOG(self), toolbar);
 
   adw_dialog_set_focus(ADW_DIALOG(self), self->capture_card);
@@ -382,6 +456,9 @@ static void
 cb_binding_dialog_init(CbBindingDialog *self)
 {
   self->listening = true;
+
+  /* Connected here so it runs BEFORE CbWindow::on_active_dialog_closed */
+  g_signal_connect(self, "closed", G_CALLBACK(on_dialog_closed), self);
 
   /* Capture phase intercepts Escape/Tab/Enter/Space before AdwDialog closes */
   GtkEventController *key_ctrl = gtk_event_controller_key_new();

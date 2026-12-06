@@ -262,6 +262,7 @@ on_rstick_btn_clicked(GtkButton *button G_GNUC_UNUSED, gpointer user_data)
 typedef struct {
   CbWindow *window;
   AdwSpinRow *trigger_row;
+  AdwSpinRow *scroll_delay_row;
   AdwSpinRow *scroll_row;
 } SettingsDialogData;
 
@@ -287,6 +288,20 @@ on_settings_trigger_changed(GObject *object,
 }
 
 static void
+on_settings_scroll_delay_changed(GObject *object,
+                                 GParamSpec *pspec G_GNUC_UNUSED,
+                                 gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  if (self->config == NULL)
+    return;
+
+  double delay_ms = adw_spin_row_get_value(ADW_SPIN_ROW(object));
+  cb_mapping_config_set_scroll_repeat_delay_ms(&self->config->mapping, delay_ms);
+  mark_config_dirty(self);
+}
+
+static void
 on_settings_scroll_changed(GObject *object,
                            GParamSpec *pspec G_GNUC_UNUSED,
                            gpointer user_data)
@@ -306,6 +321,8 @@ on_settings_dialog_closed(AdwDialog *dialog G_GNUC_UNUSED, gpointer user_data)
   SettingsDialogData *data = user_data;
   if (data->trigger_row != NULL)
     adw_spin_row_update(data->trigger_row);
+  if (data->scroll_delay_row != NULL)
+    adw_spin_row_update(data->scroll_delay_row);
   if (data->scroll_row != NULL)
     adw_spin_row_update(data->scroll_row);
 }
@@ -335,16 +352,26 @@ on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
   adw_spin_row_set_value(ADW_SPIN_ROW(trigger_row),
                          round(self->config->mapping.trigger_threshold * 100.0));
 
+  GtkWidget *scroll_delay_row = adw_spin_row_new_with_range(
+    CB_SCROLL_DELAY_MIN, CB_SCROLL_DELAY_MAX, 20.0);
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(scroll_delay_row),
+                                "Scroll Repeat Delay (ms)");
+  adw_action_row_set_subtitle(ADW_ACTION_ROW(scroll_delay_row),
+                              "Wait before repeating a held scroll button");
+  adw_spin_row_set_value(ADW_SPIN_ROW(scroll_delay_row),
+                         round(self->config->mapping.scroll_repeat_delay_ms));
+
   GtkWidget *scroll_row = adw_spin_row_new_with_range(
     CB_SCROLL_RATE_MIN, CB_SCROLL_RATE_MAX, 1.0);
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(scroll_row),
                                 "Scroll Repeat Rate (ticks/s)");
   adw_action_row_set_subtitle(ADW_ACTION_ROW(scroll_row),
-                              "Scroll speed when holding a scroll-mapped button");
+                              "Speed when holding a scroll-mapped button (0 = disabled)");
   adw_spin_row_set_value(ADW_SPIN_ROW(scroll_row),
                          round(self->config->mapping.scroll_rate));
 
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), trigger_row);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), scroll_delay_row);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), scroll_row);
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
   adw_preferences_dialog_add(ADW_PREFERENCES_DIALOG(dialog),
@@ -352,12 +379,15 @@ on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
 
   g_signal_connect_object(trigger_row, "notify::value",
                           G_CALLBACK(on_settings_trigger_changed), self, 0);
+  g_signal_connect_object(scroll_delay_row, "notify::value",
+                          G_CALLBACK(on_settings_scroll_delay_changed), self, 0);
   g_signal_connect_object(scroll_row, "notify::value",
                           G_CALLBACK(on_settings_scroll_changed), self, 0);
 
   SettingsDialogData *sdata = g_new0(SettingsDialogData, 1);
   sdata->window = self;
   sdata->trigger_row = ADW_SPIN_ROW(trigger_row);
+  sdata->scroll_delay_row = ADW_SPIN_ROW(scroll_delay_row);
   sdata->scroll_row = ADW_SPIN_ROW(scroll_row);
   g_signal_connect_data(dialog,
                         "closed",

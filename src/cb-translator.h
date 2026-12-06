@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define CB_TAP_PULSE_SEC 0.025 /* 25 ms one-shot pulse for no_repeat keys/buttons */
+
 typedef struct {
   void (*send_key)(void *user_data, uint32_t evdev_keycode, bool pressed);
   void (*send_mouse_button)(void *user_data, uint32_t evdev_button, bool pressed);
@@ -19,7 +21,9 @@ typedef struct {
 
   bool prev_active[CB_INPUT_COUNT];
   CbAction held_actions[CB_INPUT_COUNT];
+  double scroll_delay_rem[CB_INPUT_COUNT];
   double scroll_accum[CB_INPUT_COUNT];
+  double pulse_remaining[CB_INPUT_COUNT];
 
   double mouse_vx;
   double mouse_vy;
@@ -39,16 +43,16 @@ void cb_translator_update(CbTranslator *self,
                           const CbProcessedInputState *state);
 
 /**
- * Advance time-based outputs (smooth analog-stick pointer motion and held
- * scroll button repeat). dt_sec is defensively clamped to [0.0, 0.05].
+ * Advance time-based outputs (one-shot no_repeat pulses, smooth analog-stick
+ * pointer motion, and delayed scroll repeat). dt_sec is clamped to [0.0, 0.05].
  */
 void cb_translator_tick(CbTranslator *self,
                         double dt_sec,
                         const CbMappingConfig *mapping);
 
 /**
- * Release every currently held virtual keyboard key and mouse button cleanly,
- * and clear held scroll accumulators and pointer velocity.
+ * Release every currently held virtual keyboard key and mouse button cleanly
+ * (including active one-shot pulses), and clear scroll/velocity state.
  */
 void cb_translator_release_all(CbTranslator *self);
 

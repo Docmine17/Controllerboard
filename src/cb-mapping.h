@@ -26,9 +26,13 @@
 #define CB_TRIGGER_THRESHOLD_MAX 0.95
 #define CB_TRIGGER_THRESHOLD_DEFAULT 0.35
 
-#define CB_SCROLL_RATE_MIN 1.0
+#define CB_SCROLL_RATE_MIN 0.0
 #define CB_SCROLL_RATE_MAX 60.0
 #define CB_SCROLL_RATE_DEFAULT 12.0
+
+#define CB_SCROLL_DELAY_MIN 0.0
+#define CB_SCROLL_DELAY_MAX 1000.0
+#define CB_SCROLL_DELAY_DEFAULT 280.0
 
 typedef enum {
   CB_LAYOUT_UNKNOWN = 0,
@@ -100,6 +104,7 @@ typedef enum {
 
 typedef struct {
   CbActionType type;
+  bool no_repeat; /* Single-tap pulse (keys/mouse) or single-step (scroll) */
   union {
     uint32_t keycode;
     uint32_t mouse_button;
@@ -120,6 +125,7 @@ typedef struct {
   CbStickConfig sticks[CB_STICK_COUNT];
   double trigger_threshold;
   double scroll_rate;
+  double scroll_repeat_delay_ms;
 } CbMappingConfig;
 
 /**
@@ -170,6 +176,8 @@ void cb_mapping_config_set_trigger_threshold(CbMappingConfig *mapping,
                                              double threshold);
 void cb_mapping_config_set_scroll_rate(CbMappingConfig *mapping,
                                        double rate);
+void cb_mapping_config_set_scroll_repeat_delay_ms(CbMappingConfig *mapping,
+                                                  double delay_ms);
 
 /**
  * Returns false for directional inputs belonging to a stick currently set to

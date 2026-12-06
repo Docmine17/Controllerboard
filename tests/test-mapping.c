@@ -164,6 +164,20 @@ test_stick_modes_and_clamping(void)
   g_assert_cmpfloat_with_epsilon(cfg->mapping.scroll_rate,
                                  CB_SCROLL_RATE_MIN,
                                  1e-6);
+  cb_mapping_config_set_scroll_repeat_delay_ms(&cfg->mapping, NAN);
+  g_assert_cmpfloat_with_epsilon(cfg->mapping.scroll_repeat_delay_ms,
+                                 CB_SCROLL_DELAY_DEFAULT,
+                                 1e-6);
+  cb_mapping_config_set_scroll_repeat_delay_ms(&cfg->mapping, 5000.0);
+  g_assert_cmpfloat_with_epsilon(cfg->mapping.scroll_repeat_delay_ms,
+                                 CB_SCROLL_DELAY_MAX,
+                                 1e-6);
+
+  /* CB_ACTION_NONE normalizes no_repeat to false */
+  CbAction none_nr = cb_action_none();
+  none_nr.no_repeat = true;
+  g_assert_true(cb_mapping_config_set_binding(&cfg->mapping, CB_INPUT_NORTH, none_nr));
+  g_assert_false(cb_mapping_config_get_binding(&cfg->mapping, CB_INPUT_NORTH)->no_repeat);
 }
 
 static void
@@ -175,15 +189,19 @@ test_json_roundtrip_and_security(void)
 
   g_autoptr(CbAppConfig) orig = cb_app_config_new();
   cb_app_config_set_portal_restore_token(orig, "secret-restore-token-123");
+  CbAction south_act = cb_action_key(KEY_SPACE);
+  south_act.no_repeat = true;
   g_assert_true(cb_mapping_config_set_binding(&orig->mapping,
                                               CB_INPUT_SOUTH,
-                                              cb_action_key(KEY_SPACE)));
+                                              south_act));
   g_assert_true(cb_mapping_config_set_binding(&orig->mapping,
                                               CB_INPUT_R2,
                                               cb_action_mouse_button(BTN_LEFT)));
+  CbAction scr_act = cb_action_scroll(CB_SCROLL_DOWN);
+  scr_act.no_repeat = true;
   g_assert_true(cb_mapping_config_set_binding(&orig->mapping,
                                               CB_INPUT_DPAD_DOWN,
-                                              cb_action_scroll(CB_SCROLL_DOWN)));
+                                              scr_act));
   g_assert_true(cb_mapping_config_set_stick_mode(&orig->mapping,
                                                  CB_STICK_RIGHT,
                                                  CB_STICK_MODE_MOUSE));
@@ -195,6 +213,7 @@ test_json_roundtrip_and_security(void)
                                                    1.8));
   cb_mapping_config_set_trigger_threshold(&orig->mapping, 0.42);
   cb_mapping_config_set_scroll_rate(&orig->mapping, 18.0);
+  cb_mapping_config_set_scroll_repeat_delay_ms(&orig->mapping, 320.0);
 
   g_autoptr(GError) error = NULL;
   g_assert_true(cb_app_config_save_to_file(orig, path, &error));
@@ -213,18 +232,22 @@ test_json_roundtrip_and_security(void)
   g_assert_cmpstr(loaded->portal_restore_token, ==, "secret-restore-token-123");
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_SOUTH].type, ==, CB_ACTION_KEY);
   g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_SOUTH].data.keycode, ==, KEY_SPACE);
+  g_assert_true(loaded->mapping.bindings[CB_INPUT_SOUTH].no_repeat);
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_R2].type, ==, CB_ACTION_MOUSE_BUTTON);
   g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_R2].data.mouse_button, ==, BTN_LEFT);
+  g_assert_false(loaded->mapping.bindings[CB_INPUT_R2].no_repeat);
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_DPAD_DOWN].type, ==, CB_ACTION_SCROLL);
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_DPAD_DOWN].data.scroll_dir,
                   ==,
                   CB_SCROLL_DOWN);
+  g_assert_true(loaded->mapping.bindings[CB_INPUT_DPAD_DOWN].no_repeat);
   g_assert_cmpint(loaded->mapping.sticks[CB_STICK_RIGHT].mode, ==, CB_STICK_MODE_MOUSE);
   g_assert_cmpfloat_with_epsilon(loaded->mapping.sticks[CB_STICK_RIGHT].mouse_speed,
                                  1200.0,
                                  1e-6);
   g_assert_cmpfloat_with_epsilon(loaded->mapping.trigger_threshold, 0.42, 1e-6);
   g_assert_cmpfloat_with_epsilon(loaded->mapping.scroll_rate, 18.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.scroll_repeat_delay_ms, 320.0, 1e-6);
 
   /* Resetting mapping must NOT clear portal_restore_token */
   cb_mapping_config_reset(&loaded->mapping);

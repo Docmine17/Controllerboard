@@ -183,7 +183,7 @@ test_mid_hold_remap_safety(void)
 }
 
 static void
-test_scroll_repeat_and_pointer_tick(void)
+test_scroll_repeat_delay_and_pointer_tick(void)
 {
   MockRecorder rec = {0};
   CbTranslator tr;
@@ -191,7 +191,8 @@ test_scroll_repeat_and_pointer_tick(void)
 
   CbMappingConfig mapping;
   cb_mapping_config_reset(&mapping);
-  cb_mapping_config_set_scroll_rate(&mapping, 10.0); /* 10 ticks/s -> 0.10s per step */
+  cb_mapping_config_set_scroll_rate(&mapping, 10.0); /* 0.10s per step */
+  cb_mapping_config_set_scroll_repeat_delay_ms(&mapping, 200.0); /* 0.20s initial delay */
   g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_DPAD_UP, cb_action_scroll(CB_SCROLL_UP)));
 
   CbProcessedInputState st = {0};
@@ -206,20 +207,25 @@ test_scroll_repeat_and_pointer_tick(void)
   g_assert_cmpint(rec.events[0].scroll_dir, ==, CB_SCROLL_UP);
   g_assert_cmpint(rec.events[0].scroll_steps, ==, 1);
 
-  /* Tick 0.05s -> motion (50, -25), scroll accum = 0.05 (no scroll yet) */
-  cb_translator_tick(&tr, 0.05, &mapping);
-  g_assert_cmpuint(rec.count, ==, 2);
+  /* 150 ms quick tap (3 x 0.05s): motion fires, but NO second scroll yet! */
+  for (int i = 0; i < 3; i++)
+    cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 4); /* 1 scroll + 3 motion */
   g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_MOTION);
   g_assert_cmpfloat_with_epsilon(rec.events[1].dx, 50.0, 1e-4);
   g_assert_cmpfloat_with_epsilon(rec.events[1].dy, -25.0, 1e-4);
 
-  /* Tick 0.50s -> clamped to 0.05s -> motion (50, -25) + 1 repeated scroll step */
+  /* Tick another 0.50s (clamped to 0.05s) -> reaches 200ms delay (still 0 accum) */
   cb_translator_tick(&tr, 0.50, &mapping);
-  g_assert_cmpuint(rec.count, ==, 4);
-  g_assert_cmpint(rec.events[2].kind, ==, MOCK_EV_MOTION);
-  g_assert_cmpfloat_with_epsilon(rec.events[2].dx, 50.0, 1e-4);
-  g_assert_cmpint(rec.events[3].kind, ==, MOCK_EV_SCROLL);
-  g_assert_cmpint(rec.events[3].scroll_steps, ==, 1);
+  g_assert_cmpuint(rec.count, ==, 5); /* +1 motion */
+  g_assert_cmpfloat_with_epsilon(rec.events[4].dx, 50.0, 1e-4);
+
+  /* Tick 2 x 0.05s (= 0.10s past delay) -> emits 1 repeated scroll step */
+  cb_translator_tick(&tr, 0.05, &mapping);
+  cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 8); /* +2 motion + 1 scroll */
+  g_assert_cmpint(rec.events[7].kind, ==, MOCK_EV_SCROLL);
+  g_assert_cmpint(rec.events[7].scroll_steps, ==, 1);
 
   /* Idle tick produces zero events */
   st.active[CB_INPUT_DPAD_UP] = false;
@@ -229,6 +235,134 @@ test_scroll_repeat_and_pointer_tick(void)
   size_t before_idle = rec.count;
   cb_translator_tick(&tr, 0.01, &mapping);
   g_assert_cmpuint(rec.count, ==, before_idle);
+}
+
+static void
+test_no_repeat_scroll_and_zero_rate(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  cb_mapping_config_set_scroll_repeat_delay_ms(&mapping, 0.0);
+  cb_mapping_config_set_scroll_rate(&mapping, 20.0);
+
+  /* Per-action no_repeat = true -> strictly 1 step even when held 500 ms */
+  CbAction nr_scroll = cb_action_scroll(CB_SCROLL_DOWN);
+  nr_scroll.no_repeat = true;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_L1, nr_scroll));
+
+  CbProcessedInputState st = {0};
+  st.active[CB_INPUT_L1] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  for (int i = 0; i < 10; i++)
+    cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  /* Global scroll_rate = 0.0 (no division-by-zero!) -> normal scroll also never repeats */
+  st.active[CB_INPUT_L1] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_mapping_config_set_scroll_rate(&mapping, 0.0);
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_R1, cb_action_scroll(CB_SCROLL_UP)));
+
+  st.active[CB_INPUT_R1] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  for (int i = 0; i < 10; i++)
+    cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 2);
+}
+
+static void
+test_no_repeat_single_tap_pulse(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+
+  CbAction tap_e = cb_action_key(KEY_E);
+  tap_e.no_repeat = true;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_NORTH, tap_e));
+  /* Also bind SOUTH as normal hold KEY_E to verify mixed refcounting */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, cb_action_key(KEY_E)));
+
+  CbAction tap_lmb = cb_action_mouse_button(BTN_LEFT);
+  tap_lmb.no_repeat = true;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_EAST, tap_lmb));
+
+  CbProcessedInputState st = {0};
+
+  /* Press NORTH (no_repeat KEY_E) and hold it -> emits down, then auto-up at 25 ms
+   * even across 5 x 0.005s ticks (tests IEEE-754 epsilon safety). */
+  st.active[CB_INPUT_NORTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_true(rec.events[0].pressed);
+
+  for (int i = 0; i < 4; i++)
+    cb_translator_tick(&tr, 0.005, &mapping);
+  g_assert_cmpuint(rec.count, ==, 1); /* 20 ms -> still down */
+
+  cb_translator_tick(&tr, 0.005, &mapping); /* 25 ms -> releases */
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_E);
+  g_assert_false(rec.events[1].pressed);
+
+  /* Physical release later must NOT double-release */
+  st.active[CB_INPUT_NORTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  /* Rapid re-tap before 25 ms expires: press -> release at 8 ms -> re-press at 10 ms
+   * must cleanly finish first pulse and emit second down! */
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 3);
+  g_assert_true(rec.events[2].pressed);
+
+  cb_translator_tick(&tr, 0.008, &mapping);
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 3); /* Pulse still active */
+
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 5); /* Previous pulse up + new pulse down */
+  g_assert_false(rec.events[3].pressed);
+  g_assert_true(rec.events[4].pressed);
+
+  /* release_all() immediately releases active pulse */
+  cb_translator_release_all(&tr);
+  g_assert_cmpuint(rec.count, ==, 6);
+  g_assert_false(rec.events[5].pressed);
+
+  /* Mixed refcounting: hold SOUTH (KEY_E) + tap NORTH (no_repeat KEY_E) ->
+   * pulse expiry at 25 ms must NOT release KEY_E while SOUTH is still held. */
+  memset(&st, 0, sizeof(st));
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 7);
+  g_assert_true(rec.events[6].pressed);
+
+  st.active[CB_INPUT_NORTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 7); /* Already down */
+
+  cb_translator_tick(&tr, 0.030, &mapping); /* NORTH pulse expires */
+  g_assert_cmpuint(rec.count, ==, 7);       /* Still held by SOUTH */
+
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 8);
+  g_assert_false(rec.events[7].pressed);
 }
 
 static void
@@ -269,7 +403,9 @@ main(int argc, char *argv[])
   g_test_add_func("/translator/basic_key_and_mouse_button", test_basic_key_and_mouse_button);
   g_test_add_func("/translator/shared_key_refcounting", test_shared_key_refcounting);
   g_test_add_func("/translator/mid_hold_remap_safety", test_mid_hold_remap_safety);
-  g_test_add_func("/translator/scroll_repeat_and_pointer_tick", test_scroll_repeat_and_pointer_tick);
+  g_test_add_func("/translator/scroll_repeat_delay_and_pointer_tick", test_scroll_repeat_delay_and_pointer_tick);
+  g_test_add_func("/translator/no_repeat_scroll_and_zero_rate", test_no_repeat_scroll_and_zero_rate);
+  g_test_add_func("/translator/no_repeat_single_tap_pulse", test_no_repeat_single_tap_pulse);
   g_test_add_func("/translator/release_all_and_sync_without_emitting", test_release_all_and_sync_without_emitting);
 
   return g_test_run();

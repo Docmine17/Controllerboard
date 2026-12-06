@@ -33,8 +33,10 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 - [x] Add safety release of all held virtual keys/buttons on disable, disconnect, or exit, and surface portal status in the UI
 
 ## Phase 6 — Polish & End-to-End Verification
-- [ ] End-to-end verification on Arch Linux / KDE Wayland (keyboard, mouse movement, mouse buttons, scroll, light/dark themes, disconnect edge cases)
-- [ ] Clean up warnings, memory leaks (ASAN/Valgrind check), and UI spacing/responsiveness
+- [x] Add per-button "Disable repeat (single tap)" option (keyboard, mouse buttons, and scroll) and global Scroll Repeat Delay (ms) / optional `scroll_rate = 0`
+- [x] Fix dialog spacing (`Clear Binding` pinned bottom bar) and geometric anti-crossing ordering for horizontal button pairs across all layouts and window sizes
+- [x] End-to-end verification on Arch Linux / KDE Wayland (keyboard, mouse movement, mouse buttons, scroll, light/dark themes, disconnect edge cases)
+- [x] Clean up warnings, memory leaks (ASAN/LSAN/UBSAN check), and UI spacing/responsiveness
 
 ## Deferred Backlog (Post-MVP)
 - [ ] Multiple named mapping profiles (create, switch, duplicate, delete)
