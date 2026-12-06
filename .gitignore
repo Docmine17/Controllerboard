@@ -1,3 +1,8 @@
 build/
+build-asan/
+flatpak-build/
+.flatpak-builder/
+repo/
+*.flatpak
 *.swp
 *~

@@ -215,7 +215,7 @@ on_about_action(GSimpleAction *action G_GNUC_UNUSED,
 
   AdwDialog *about = adw_about_dialog_new();
   adw_about_dialog_set_application_name(ADW_ABOUT_DIALOG(about), "Controllerboard");
-  adw_about_dialog_set_application_icon(ADW_ABOUT_DIALOG(about), "input-gaming-symbolic");
+  adw_about_dialog_set_application_icon(ADW_ABOUT_DIALOG(about), CB_APP_ID);
   adw_about_dialog_set_version(ADW_ABOUT_DIALOG(about), CB_VERSION);
   adw_about_dialog_set_license_type(ADW_ABOUT_DIALOG(about), GTK_LICENSE_GPL_3_0);
   adw_about_dialog_set_comments(

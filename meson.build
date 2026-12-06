@@ -9,8 +9,8 @@ project(
   ],
 )
 
-app_id = 'org.controllerboard.Controllerboard'
-resource_path = '/org/controllerboard/Controllerboard'
+app_id = 'io.github.docmine17.Controllerboard'
+resource_path = '/io/github/docmine17/Controllerboard'
 
 cc = meson.get_compiler('c')
 gnome = import('gnome')
@@ -39,3 +39,8 @@ conf.set_quoted('CB_RESOURCE_PATH', resource_path)
 subdir('data')
 subdir('src')
 subdir('tests')
+
+gnome.post_install(
+  gtk_update_icon_cache: true,
+  update_desktop_database: true,
+)

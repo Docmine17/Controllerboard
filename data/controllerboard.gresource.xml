@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/org/controllerboard/Controllerboard">
+  <gresource prefix="/io/github/docmine17/Controllerboard">
     <file>style.css</file>
     <file preprocess="xml-stripblanks">ui/window.ui</file>
     <file preprocess="xml-stripblanks">icons/controllers/xbox.svg</file>
     <file preprocess="xml-stripblanks">icons/controllers/playstation.svg</file>
     <file preprocess="xml-stripblanks">icons/controllers/nintendo.svg</file>
+    <file alias="icons/scalable/apps/io.github.docmine17.Controllerboard.svg" preprocess="xml-stripblanks">icons/hicolor/scalable/apps/io.github.docmine17.Controllerboard.svg</file>
+    <file alias="icons/symbolic/apps/io.github.docmine17.Controllerboard-symbolic.svg" preprocess="xml-stripblanks">icons/hicolor/symbolic/apps/io.github.docmine17.Controllerboard-symbolic.svg</file>
   </gresource>
 </gresources>

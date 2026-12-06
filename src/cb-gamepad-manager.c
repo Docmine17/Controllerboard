@@ -61,7 +61,9 @@ layout_from_sdl_type(SDL_GamepadType type)
   switch (type) {
     case SDL_GAMEPAD_TYPE_XBOX360:
     case SDL_GAMEPAD_TYPE_XBOXONE:
+#if SDL_VERSION_ATLEAST(3, 4, 20)
     case SDL_GAMEPAD_TYPE_STEAM:
+#endif
       return CB_LAYOUT_XBOX;
 
     case SDL_GAMEPAD_TYPE_PS3:

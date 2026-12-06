@@ -40,5 +40,5 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 
 ## Deferred Backlog (Post-MVP)
 - [ ] Multiple named mapping profiles (create, switch, duplicate, delete)
-- [ ] Flatpak manifest and repository packaging
+- [x] Flatpak manifest, GNOME app icons, Freedesktop metadata, and local `--user` installation (`io.github.docmine17.Controllerboard`)
 - [ ] Optional Background portal / minimize-to-tray support

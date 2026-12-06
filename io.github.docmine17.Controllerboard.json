@@ -1,0 +1,39 @@
+{
+  "id": "io.github.docmine17.Controllerboard",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "command": "controllerboard",
+  "finish-args": [
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=all"
+  ],
+  "cleanup": [
+    "/include",
+    "/lib/pkgconfig",
+    "*.a",
+    "*.la"
+  ],
+  "modules": [
+    {
+      "name": "controllerboard",
+      "buildsystem": "meson",
+      "sources": [
+        {
+          "type": "dir",
+          "path": ".",
+          "skip": [
+            ".git",
+            "build",
+            "build-asan",
+            "flatpak-build",
+            ".flatpak-builder",
+            "repo"
+          ]
+        }
+      ]
+    }
+  ]
+}

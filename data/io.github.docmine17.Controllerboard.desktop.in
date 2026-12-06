@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Controllerboard
+Comment=Translate gamepad inputs to keyboard and mouse actions
+Exec=controllerboard
+Icon=@APP_ID@
+Terminal=false
+Type=Application
+Categories=Utility;Game;GTK;
+Keywords=gamepad;controller;joystick;keyboard;mouse;remap;wayland;
+StartupNotify=true

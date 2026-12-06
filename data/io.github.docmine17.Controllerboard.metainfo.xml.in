@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Controllerboard</name>
+  <summary>Translate gamepad inputs to keyboard and mouse actions</summary>
+
+  <description>
+    <p>
+      Controllerboard maps Xbox, PlayStation, and Nintendo gamepads to keyboard keys,
+      mouse movement, mouse buttons, and scroll events using the Linux RemoteDesktop
+      desktop portal and libei — without requiring root access or uinput rules.
+    </p>
+    <p>
+      Features include automatic controller layout detection, a soft monochromatic
+      interactive diagram with live input highlights, whole-stick analog mouse
+      control, and per-button Default, Single Tap, and Toggle behavior modes.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+  <url type="homepage">https://git.acesso.dedyn.io/Docmine17/Flatpak-repo</url>
+
+  <developer id="io.github.docmine17">
+    <name>Docmine17</name>
+  </developer>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>gamepad</control>
+  </supports>
+
+  <requires>
+    <display_length compare="ge">480</display_length>
+  </requires>
+
+  <recommends>
+    <display_length compare="ge">768</display_length>
+  </recommends>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-06">
+      <description>
+        <p>Initial release with SDL3 gamepad support, Xbox/PlayStation/Nintendo diagrams, RemoteDesktop portal with libei injection, and Default/Single Tap/Toggle action modes.</p>
+      </description>
+    </release>
+  </releases>
+</component>
