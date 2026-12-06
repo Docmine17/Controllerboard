@@ -21,7 +21,8 @@
   </description>
 
   <launchable type="desktop-id">@APP_ID@.desktop</launchable>
-  <url type="homepage">https://git.acesso.dedyn.io/Docmine17/Flatpak-repo</url>
+  <url type="homepage">https://github.com/Docmine17/Controllerboard</url>
+  <url type="bugtracker">https://github.com/Docmine17/Controllerboard/issues</url>
 
   <developer id="io.github.docmine17">
     <name>Docmine17</name>
