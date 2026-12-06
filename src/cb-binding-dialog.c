@@ -15,10 +15,12 @@ struct _CbBindingDialog {
   bool has_pending_modifier;
   uint32_t pending_modifier_evdev;
 
+  AdwToggleGroup *mode_group;
+  GtkLabel *mode_caption_label;
+
   GtkWidget *capture_card;
   GtkLabel *capture_status_label;
-  GtkToggleButton *capture_toggle;
-  GtkSwitch *no_repeat_switch;
+  GtkButton *capture_button;
 };
 
 enum {
@@ -30,16 +32,53 @@ static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(CbBindingDialog, cb_binding_dialog, ADW_TYPE_DIALOG)
 
+static CbActionMode
+get_selected_mode(const CbBindingDialog *self)
+{
+  if (self->mode_group == NULL)
+    return CB_ACTION_MODE_DEFAULT;
+
+  guint active = adw_toggle_group_get_active(self->mode_group);
+  if (active == 1)
+    return CB_ACTION_MODE_SINGLE_TAP;
+  if (active == 2)
+    return CB_ACTION_MODE_TOGGLE;
+  return CB_ACTION_MODE_DEFAULT;
+}
+
+static const char *
+mode_description(CbActionMode mode)
+{
+  switch (mode) {
+    case CB_ACTION_MODE_SINGLE_TAP:
+      return "Send a single tap or scroll step without repeating";
+    case CB_ACTION_MODE_TOGGLE:
+      return "Press once to hold/repeat, press again to stop";
+    case CB_ACTION_MODE_DEFAULT:
+    default:
+      return "Hold while pressed, or repeat scroll after delay";
+  }
+}
+
+static void
+update_mode_caption(CbBindingDialog *self)
+{
+  if (self->mode_caption_label == NULL)
+    return;
+  gtk_label_set_text(self->mode_caption_label,
+                     mode_description(get_selected_mode(self)));
+}
+
 static void
 commit_action(CbBindingDialog *self, CbAction action)
 {
   if (self->committed)
     return;
 
-  if (action.type != CB_ACTION_NONE && self->no_repeat_switch != NULL)
-    action.no_repeat = gtk_switch_get_active(self->no_repeat_switch) != FALSE;
+  if (action.type != CB_ACTION_NONE)
+    action.mode = get_selected_mode(self);
   else
-    action.no_repeat = false;
+    action.mode = CB_ACTION_MODE_DEFAULT;
 
   self->committed = true;
   self->listening = false;
@@ -54,22 +93,23 @@ on_dialog_closed(AdwDialog *dialog G_GNUC_UNUSED, gpointer user_data)
 {
   CbBindingDialog *self = CB_BINDING_DIALOG(user_data);
 
-  /* Runs before CbWindow::on_active_dialog_closed: if the user only toggled
-   * "Disable repeat" on an already-mapped input and clicked ×, persist it. */
+  /* Runs before CbWindow::on_active_dialog_closed: if the user only changed
+   * the mode (Default / Single Tap / Toggle) on an existing binding and closed,
+   * persist the updated mode automatically. */
   if (self->committed ||
       self->current_action.type == CB_ACTION_NONE ||
-      self->no_repeat_switch == NULL) {
+      self->mode_group == NULL) {
     return;
   }
 
-  bool want_no_repeat = gtk_switch_get_active(self->no_repeat_switch) != FALSE;
-  if (want_no_repeat == self->current_action.no_repeat)
+  CbActionMode want_mode = get_selected_mode(self);
+  if (want_mode == self->current_action.mode)
     return;
 
   self->committed = true;
   self->listening = false;
   CbAction updated = self->current_action;
-  updated.no_repeat = want_no_repeat;
+  updated.mode = want_mode;
   g_signal_emit(self, signals[SIGNAL_ACTION_SELECTED], 0, &updated);
 }
 
@@ -84,22 +124,42 @@ update_capture_ui(CbBindingDialog *self)
     if (self->has_pending_modifier) {
       g_autofree char *lbl = cb_keycode_format_short(self->pending_modifier_evdev);
       g_autofree char *msg = g_strdup_printf(
-        "Release %s to bind (or switch windows to cancel)",
+        "Release %s to bind (or press Esc to cancel)",
         lbl ? lbl : "modifier");
       gtk_label_set_text(self->capture_status_label, msg);
     } else {
       gtk_label_set_text(self->capture_status_label,
-                         "Press any key to bind… (click × to close)");
+                         "Press any key to bind… (Esc cancels capture)");
     }
-    if (self->capture_toggle != NULL)
-      gtk_button_set_label(GTK_BUTTON(self->capture_toggle), "Pause");
+    if (self->capture_button != NULL) {
+      gtk_button_set_label(self->capture_button, "Cancel");
+      gtk_widget_remove_css_class(GTK_WIDGET(self->capture_button), "suggested-action");
+    }
   } else {
     gtk_widget_remove_css_class(self->capture_card, "listening");
     gtk_label_set_text(self->capture_status_label,
-                       "Keyboard capture paused — click Resume to listen");
-    if (self->capture_toggle != NULL)
-      gtk_button_set_label(GTK_BUTTON(self->capture_toggle), "Resume");
+                       "Click Capture Key or press Enter to listen");
+    if (self->capture_button != NULL) {
+      gtk_button_set_label(self->capture_button, "Capture Key");
+      gtk_widget_add_css_class(GTK_WIDGET(self->capture_button), "suggested-action");
+    }
   }
+}
+
+static void
+set_listening(CbBindingDialog *self, bool listening)
+{
+  if (self->committed || self->listening == listening)
+    return;
+
+  self->listening = listening;
+  self->has_pending_modifier = false;
+  update_capture_ui(self);
+
+  if (listening && self->capture_card != NULL)
+    gtk_widget_grab_focus(self->capture_card);
+  else if (!listening && self->capture_button != NULL)
+    gtk_widget_grab_focus(GTK_WIDGET(self->capture_button));
 }
 
 static gboolean
@@ -116,6 +176,13 @@ on_key_pressed(GtkEventControllerKey *controller,
   uint32_t evdev = 0;
   if (!cb_keycode_from_xkb(keycode, &evdev))
     return GDK_EVENT_STOP;
+
+  /* Esc exits listening mode back to normal keyboard navigation;
+   * users can bind KEY_ESC directly via the Esc quick-key button below. */
+  if (evdev == KEY_ESC) {
+    set_listening(self, false);
+    return GDK_EVENT_STOP;
+  }
 
   GdkEvent *event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
   if (event != NULL && gdk_key_event_is_modifier(event)) {
@@ -165,17 +232,18 @@ on_focus_leave(GtkEventControllerFocus *controller G_GNUC_UNUSED,
 }
 
 static void
-on_capture_toggle_toggled(GtkToggleButton *button, gpointer user_data)
+on_capture_button_clicked(GtkButton *button G_GNUC_UNUSED, gpointer user_data)
 {
   CbBindingDialog *self = CB_BINDING_DIALOG(user_data);
-  if (self->committed)
-    return;
+  set_listening(self, !self->listening);
+}
 
-  self->listening = gtk_toggle_button_get_active(button);
-  self->has_pending_modifier = false;
-  update_capture_ui(self);
-  if (self->listening && self->capture_card != NULL)
-    gtk_widget_grab_focus(self->capture_card);
+static void
+on_mode_group_changed(GObject *object G_GNUC_UNUSED,
+                      GParamSpec *pspec G_GNUC_UNUSED,
+                      gpointer user_data)
+{
+  update_mode_caption(CB_BINDING_DIALOG(user_data));
 }
 
 static void
@@ -222,6 +290,15 @@ make_section_heading(const char *text)
 }
 
 static void
+add_mode_toggle(AdwToggleGroup *group, const char *name, const char *label)
+{
+  AdwToggle *t = adw_toggle_new();
+  adw_toggle_set_name(t, name);
+  adw_toggle_set_label(t, label);
+  adw_toggle_group_add(group, t);
+}
+
+static void
 build_dialog_ui(CbBindingDialog *self)
 {
   const char *friendly = cb_input_id_get_display_name(self->layout, self->input_id);
@@ -240,58 +317,61 @@ build_dialog_ui(CbBindingDialog *self)
                                  GTK_POLICY_AUTOMATIC);
   gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scrolled), TRUE);
 
-  GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+  GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   gtk_widget_set_margin_start(content, 20);
   gtk_widget_set_margin_end(content, 20);
-  gtk_widget_set_margin_top(content, 8);
-  gtk_widget_set_margin_bottom(content, 12);
+  gtk_widget_set_margin_top(content, 6);
+  gtk_widget_set_margin_bottom(content, 10);
 
   /* Current binding status */
   g_autofree char *cur_label = cb_action_format_label(&self->current_action);
   g_autofree char *cur_text = NULL;
-  if (cur_label != NULL && self->current_action.no_repeat)
-    cur_text = g_strdup_printf("Current binding: %s (No repeat)", cur_label);
-  else
+  if (cur_label != NULL && self->current_action.mode != CB_ACTION_MODE_DEFAULT) {
+    cur_text = g_strdup_printf("Current binding: %s (%s)",
+                               cur_label,
+                               cb_action_mode_to_display_name(self->current_action.mode));
+  } else {
     cur_text = g_strdup_printf("Current binding: %s",
                                cur_label != NULL ? cur_label : "Unmapped");
+  }
   GtkWidget *cur_lbl = gtk_label_new(cur_text);
   gtk_label_set_xalign(GTK_LABEL(cur_lbl), 0.0f);
   gtk_widget_add_css_class(cur_lbl, "dim-label");
   gtk_box_append(GTK_BOX(content), cur_lbl);
 
-  /* Per-button repeat option (explicit GtkSwitch so it never steals capture focus) */
-  GtkWidget *repeat_card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-  gtk_widget_add_css_class(repeat_card, "card");
-  gtk_widget_add_css_class(repeat_card, "option-card");
+  /* Segmented behavior selector: Default | Single Tap | Toggle */
+  GtkWidget *mode_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
 
-  GtkWidget *repeat_text_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-  gtk_widget_set_hexpand(repeat_text_box, TRUE);
+  GtkWidget *mode_group = adw_toggle_group_new();
+  adw_toggle_group_set_homogeneous(ADW_TOGGLE_GROUP(mode_group), TRUE);
+  gtk_widget_set_hexpand(mode_group, TRUE);
+  add_mode_toggle(ADW_TOGGLE_GROUP(mode_group), "default", "Default");
+  add_mode_toggle(ADW_TOGGLE_GROUP(mode_group), "single_tap", "Single Tap");
+  add_mode_toggle(ADW_TOGGLE_GROUP(mode_group), "toggle", "Toggle");
 
-  GtkWidget *repeat_title = gtk_label_new("Disable repeat (single tap)");
-  gtk_label_set_xalign(GTK_LABEL(repeat_title), 0.0f);
-  gtk_widget_add_css_class(repeat_title, "heading");
+  guint initial_idx = 0;
+  if (self->current_action.mode == CB_ACTION_MODE_SINGLE_TAP)
+    initial_idx = 1;
+  else if (self->current_action.mode == CB_ACTION_MODE_TOGGLE)
+    initial_idx = 2;
+  adw_toggle_group_set_active(ADW_TOGGLE_GROUP(mode_group), initial_idx);
+  g_signal_connect(mode_group, "notify::active",
+                   G_CALLBACK(on_mode_group_changed), self);
+  self->mode_group = ADW_TOGGLE_GROUP(mode_group);
 
-  GtkWidget *repeat_sub = gtk_label_new(
-    "Send a single press instead of holding or repeating");
-  gtk_label_set_xalign(GTK_LABEL(repeat_sub), 0.0f);
-  gtk_label_set_wrap(GTK_LABEL(repeat_sub), TRUE);
-  gtk_widget_add_css_class(repeat_sub, "dim-label");
-  gtk_widget_add_css_class(repeat_sub, "caption");
+  GtkWidget *mode_caption = gtk_label_new(NULL);
+  gtk_label_set_xalign(GTK_LABEL(mode_caption), 0.0f);
+  gtk_label_set_wrap(GTK_LABEL(mode_caption), TRUE);
+  gtk_widget_add_css_class(mode_caption, "dim-label");
+  gtk_widget_add_css_class(mode_caption, "caption");
+  self->mode_caption_label = GTK_LABEL(mode_caption);
+  update_mode_caption(self);
 
-  gtk_box_append(GTK_BOX(repeat_text_box), repeat_title);
-  gtk_box_append(GTK_BOX(repeat_text_box), repeat_sub);
+  gtk_box_append(GTK_BOX(mode_box), mode_group);
+  gtk_box_append(GTK_BOX(mode_box), mode_caption);
+  gtk_box_append(GTK_BOX(content), mode_box);
 
-  GtkWidget *no_repeat_sw = gtk_switch_new();
-  gtk_widget_set_valign(no_repeat_sw, GTK_ALIGN_CENTER);
-  gtk_widget_set_focus_on_click(no_repeat_sw, FALSE);
-  gtk_switch_set_active(GTK_SWITCH(no_repeat_sw), self->current_action.no_repeat);
-  self->no_repeat_switch = GTK_SWITCH(no_repeat_sw);
-
-  gtk_box_append(GTK_BOX(repeat_card), repeat_text_box);
-  gtk_box_append(GTK_BOX(repeat_card), no_repeat_sw);
-  gtk_box_append(GTK_BOX(content), repeat_card);
-
-  /* Section 1: Keyboard Capture */
+  /* Section 1: Keyboard Capture (on-demand so keyboard navigation works cleanly) */
   gtk_box_append(GTK_BOX(content), make_section_heading("Keyboard Key"));
 
   GtkWidget *card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
@@ -306,18 +386,16 @@ build_dialog_ui(CbBindingDialog *self)
   gtk_widget_set_hexpand(status_lbl, TRUE);
   self->capture_status_label = GTK_LABEL(status_lbl);
 
-  GtkWidget *toggle = gtk_toggle_button_new_with_label("Pause");
-  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(toggle), TRUE);
-  gtk_widget_set_valign(toggle, GTK_ALIGN_CENTER);
-  gtk_widget_set_focus_on_click(toggle, FALSE);
-  g_signal_connect(toggle, "toggled", G_CALLBACK(on_capture_toggle_toggled), self);
-  self->capture_toggle = GTK_TOGGLE_BUTTON(toggle);
+  GtkWidget *cap_btn = gtk_button_new_with_label("Capture Key");
+  gtk_widget_set_valign(cap_btn, GTK_ALIGN_CENTER);
+  g_signal_connect(cap_btn, "clicked", G_CALLBACK(on_capture_button_clicked), self);
+  self->capture_button = GTK_BUTTON(cap_btn);
 
   gtk_box_append(GTK_BOX(card), status_lbl);
-  gtk_box_append(GTK_BOX(card), toggle);
+  gtk_box_append(GTK_BOX(card), cap_btn);
   gtk_box_append(GTK_BOX(content), card);
 
-  /* Quick special-key chips (for compositor-intercepted keys like Super/Esc) */
+  /* Quick special-key chips (for Esc and compositor-intercepted keys like Super) */
   static const struct {
     const char *label;
     uint32_t code;
@@ -342,7 +420,6 @@ build_dialog_ui(CbBindingDialog *self)
 
   for (size_t i = 0; i < G_N_ELEMENTS(QUICK_KEYS); i++) {
     GtkWidget *btn = gtk_button_new_with_label(QUICK_KEYS[i].label);
-    gtk_widget_set_focus_on_click(btn, FALSE);
     if (self->current_action.type == CB_ACTION_KEY &&
         self->current_action.data.keycode == QUICK_KEYS[i].code) {
       gtk_widget_add_css_class(btn, "suggested-action");
@@ -377,7 +454,6 @@ build_dialog_ui(CbBindingDialog *self)
 
   for (size_t i = 0; i < G_N_ELEMENTS(MOUSE_BTNS); i++) {
     GtkWidget *btn = gtk_button_new_with_label(MOUSE_BTNS[i].label);
-    gtk_widget_set_focus_on_click(btn, FALSE);
     if (self->current_action.type == CB_ACTION_MOUSE_BUTTON &&
         self->current_action.data.mouse_button == MOUSE_BTNS[i].code) {
       gtk_widget_add_css_class(btn, "suggested-action");
@@ -405,7 +481,6 @@ build_dialog_ui(CbBindingDialog *self)
   gtk_box_set_homogeneous(GTK_BOX(scroll_box), TRUE);
   for (size_t i = 0; i < G_N_ELEMENTS(SCROLL_BTNS); i++) {
     GtkWidget *btn = gtk_button_new_with_label(SCROLL_BTNS[i].label);
-    gtk_widget_set_focus_on_click(btn, FALSE);
     if (self->current_action.type == CB_ACTION_SCROLL &&
         self->current_action.data.scroll_dir == SCROLL_BTNS[i].dir) {
       gtk_widget_add_css_class(btn, "suggested-action");
@@ -416,7 +491,7 @@ build_dialog_ui(CbBindingDialog *self)
   }
   gtk_box_append(GTK_BOX(content), scroll_box);
 
-  /* Pinned bottom bar for Clear Binding (never clips even at 640x480) */
+  /* Pinned bottom bar for Clear Binding */
   GtkWidget *bottom_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_set_margin_start(bottom_box, 20);
   gtk_widget_set_margin_end(bottom_box, 20);
@@ -426,7 +501,6 @@ build_dialog_ui(CbBindingDialog *self)
   GtkWidget *clear_btn = gtk_button_new_with_label("Clear Binding");
   gtk_widget_add_css_class(clear_btn, "destructive-action");
   gtk_widget_set_hexpand(clear_btn, TRUE);
-  gtk_widget_set_focus_on_click(clear_btn, FALSE);
   gtk_widget_set_sensitive(clear_btn, self->current_action.type != CB_ACTION_NONE);
   g_signal_connect(clear_btn, "clicked", G_CALLBACK(on_clear_clicked), self);
   gtk_box_append(GTK_BOX(bottom_box), clear_btn);
@@ -436,7 +510,9 @@ build_dialog_ui(CbBindingDialog *self)
   adw_toolbar_view_add_bottom_bar(ADW_TOOLBAR_VIEW(toolbar), bottom_box);
   adw_dialog_set_child(ADW_DIALOG(self), toolbar);
 
-  adw_dialog_set_focus(ADW_DIALOG(self), self->capture_card);
+  /* Focus Capture Key button by default: pressing Enter starts capture,
+   * while Tab / Arrows / Esc navigate or dismiss the dialog normally. */
+  adw_dialog_set_focus(ADW_DIALOG(self), GTK_WIDGET(self->capture_button));
   update_capture_ui(self);
 }
 
@@ -455,12 +531,13 @@ cb_binding_dialog_class_init(CbBindingDialogClass *klass)
 static void
 cb_binding_dialog_init(CbBindingDialog *self)
 {
-  self->listening = true;
+  /* Start in normal keyboard-navigation mode (Option A: capture on demand) */
+  self->listening = false;
 
   /* Connected here so it runs BEFORE CbWindow::on_active_dialog_closed */
   g_signal_connect(self, "closed", G_CALLBACK(on_dialog_closed), self);
 
-  /* Capture phase intercepts Escape/Tab/Enter/Space before AdwDialog closes */
+  /* Capture phase intercepts keys ONLY while self->listening == true */
   GtkEventController *key_ctrl = gtk_event_controller_key_new();
   gtk_event_controller_set_propagation_phase(key_ctrl, GTK_PHASE_CAPTURE);
   g_signal_connect(key_ctrl, "key-pressed", G_CALLBACK(on_key_pressed), self);

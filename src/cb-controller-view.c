@@ -47,6 +47,7 @@ struct _CbControllerView {
   CbControllerLayout layout;
   const CbMappingConfig *mapping; /* non-owning, may be NULL */
   CbProcessedInputState input_state;
+  bool latched_state[CB_INPUT_COUNT];
 
   /* SVG data & cached HiDPI texture */
   GBytes *svg_bytes;
@@ -636,7 +637,7 @@ draw_active_button_highlights(const CbControllerView *self, cairo_t *cr)
 
   for (size_t i = 0; i < G_N_ELEMENTS(HIGHLIGHT_INPUTS); i++) {
     CbInputId id = HIGHLIGHT_INPUTS[i];
-    bool pressed = self->input_state.active[id];
+    bool pressed = self->input_state.active[id] || self->latched_state[id];
     bool hovered = (self->hover_kind == HOVER_INPUT && self->hover_input == id);
     if (!pressed && !hovered)
       continue;
@@ -691,7 +692,7 @@ draw_stick_overlays(const CbControllerView *self, cairo_t *cr)
 
     bool mouse_mode = is_stick_mouse_mode(self, stick);
     bool deflected = is_stick_deflected(self, stick);
-    bool clicked = self->input_state.active[click_id];
+    bool clicked = self->input_state.active[click_id] || self->latched_state[click_id];
     bool hovered_stick = (self->hover_kind == HOVER_STICK && self->hover_stick == stick);
     bool hovered_click = (self->hover_kind == HOVER_INPUT && self->hover_input == click_id);
 
@@ -776,7 +777,7 @@ draw_callouts(CbControllerView *self, cairo_t *cr)
       hovered = (self->hover_kind == HOVER_STICK && self->hover_stick == item->stick_id);
       action_label = g_strdup("Mouse");
     } else {
-      active = self->input_state.active[item->input_id];
+      active = self->input_state.active[item->input_id] || self->latched_state[item->input_id];
       hovered = (self->hover_kind == HOVER_INPUT && self->hover_input == item->input_id);
       if (self->mapping != NULL) {
         const CbAction *act = cb_mapping_config_get_binding(self->mapping, item->input_id);
@@ -1054,17 +1055,22 @@ on_query_tooltip(GtkWidget *widget,
 
   const char *name = cb_input_id_get_display_name(self->layout, input);
   g_autofree char *bound = NULL;
-  bool no_repeat = false;
+  CbActionMode mode = CB_ACTION_MODE_DEFAULT;
   if (self->mapping != NULL) {
     const CbAction *act = cb_mapping_config_get_binding(self->mapping, input);
     bound = cb_action_format_label(act);
-    no_repeat = (act != NULL && act->type != CB_ACTION_NONE && act->no_repeat);
+    if (act != NULL && act->type != CB_ACTION_NONE)
+      mode = act->mode;
   }
 
+  g_autofree char *mode_suffix = (mode != CB_ACTION_MODE_DEFAULT)
+                                   ? g_strdup_printf(" (%s)",
+                                                     cb_action_mode_to_display_name(mode))
+                                   : g_strdup("");
   g_autofree char *text = g_strdup_printf("%s — %s%s\nClick to edit binding",
                                           name,
                                           bound != NULL ? bound : "Unmapped",
-                                          no_repeat ? " (No repeat)" : "");
+                                          mode_suffix);
   gtk_tooltip_set_text(tooltip, text);
   return TRUE;
 }
@@ -1330,4 +1336,23 @@ cb_controller_view_set_input_state(CbControllerView *self,
 
   self->input_state = *next;
   gtk_widget_queue_draw(GTK_WIDGET(self));
+}
+
+void
+cb_controller_view_set_latched_state(CbControllerView *self,
+                                     const bool latched[CB_INPUT_COUNT])
+{
+  g_return_if_fail(CB_IS_CONTROLLER_VIEW(self));
+
+  bool changed = false;
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    bool v = (latched != NULL) ? latched[i] : false;
+    if (self->latched_state[i] != v) {
+      self->latched_state[i] = v;
+      changed = true;
+    }
+  }
+
+  if (changed)
+    gtk_widget_queue_draw(GTK_WIDGET(self));
 }

@@ -102,9 +102,15 @@ typedef enum {
   CB_ACTION_SCROLL,
 } CbActionType;
 
+typedef enum {
+  CB_ACTION_MODE_DEFAULT = 0,
+  CB_ACTION_MODE_SINGLE_TAP,
+  CB_ACTION_MODE_TOGGLE,
+} CbActionMode;
+
 typedef struct {
   CbActionType type;
-  bool no_repeat; /* Single-tap pulse (keys/mouse) or single-step (scroll) */
+  CbActionMode mode; /* Default (hold/repeat), Single Tap (pulse/1-step), or Toggle (latch) */
   union {
     uint32_t keycode;
     uint32_t mouse_button;
@@ -144,6 +150,7 @@ CbAction cb_action_mouse_button(uint32_t evdev_button);
 CbAction cb_action_scroll(CbScrollDir dir);
 bool cb_action_is_valid(const CbAction *action);
 char *cb_action_format_label(const CbAction *action);
+const char *cb_action_mode_to_display_name(CbActionMode mode);
 
 /* Input metadata helpers */
 const char *cb_input_id_to_string(CbInputId input);

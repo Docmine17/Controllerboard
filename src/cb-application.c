@@ -48,6 +48,18 @@ get_cb_window(CbApplication *self)
   return NULL;
 }
 
+static void
+sync_latched_ui(CbApplication *self)
+{
+  CbWindow *win = get_cb_window(self);
+  if (win == NULL)
+    return;
+
+  bool latched[CB_INPUT_COUNT];
+  cb_translator_get_latched(&self->translator, latched);
+  cb_window_set_latched_state(win, latched);
+}
+
 static bool
 is_translation_running(CbApplication *self)
 {
@@ -105,6 +117,7 @@ on_gamepad_active_changed(CbGamepadManager *manager, gpointer user_data)
   CbWindow *win = get_cb_window(self);
   if (win != NULL) {
     cb_window_set_processed_state(win, &self->processed_state);
+    sync_latched_ui(self);
     cb_window_sync_portal_state(win,
                                 cb_portal_backend_get_state(self->portal_backend),
                                 NULL);
@@ -135,8 +148,10 @@ on_gamepad_state_updated(CbGamepadManager *manager G_GNUC_UNUSED,
   }
 
   CbWindow *win = get_cb_window(self);
-  if (win != NULL)
+  if (win != NULL) {
     cb_window_set_processed_state(win, &self->processed_state);
+    sync_latched_ui(self);
+  }
 }
 
 static void
@@ -159,8 +174,10 @@ on_portal_state_changed(CbPortalBackend *backend G_GNUC_UNUSED,
   }
 
   CbWindow *win = get_cb_window(self);
-  if (win != NULL)
+  if (win != NULL) {
+    sync_latched_ui(self);
     cb_window_sync_portal_state(win, state, message);
+  }
 }
 
 static void
@@ -185,6 +202,7 @@ on_portal_devices_paused(CbPortalBackend *backend G_GNUC_UNUSED, gpointer user_d
 {
   CbApplication *self = CB_APPLICATION(user_data);
   cb_translator_reset_state(&self->translator);
+  sync_latched_ui(self);
 }
 
 static void
@@ -415,6 +433,7 @@ cb_application_set_translation_enabled(CbApplication *self,
   } else {
     stop_tick_timer(self);
     cb_translator_release_all(&self->translator);
+    sync_latched_ui(self);
     cb_portal_backend_stop(self->portal_backend);
   }
 }
@@ -430,6 +449,7 @@ cb_application_set_translation_paused(CbApplication *self, bool paused)
   if (paused) {
     stop_tick_timer(self);
     cb_translator_release_all(&self->translator);
+    sync_latched_ui(self);
   } else if (self->portal_backend != NULL &&
              cb_portal_backend_is_active(self->portal_backend)) {
     cb_translator_sync_without_emitting(&self->translator, &self->processed_state);
@@ -459,8 +479,10 @@ cb_application_notify_mapping_changed(CbApplication *self)
   }
 
   CbWindow *win = get_cb_window(self);
-  if (win != NULL)
+  if (win != NULL) {
     cb_window_set_processed_state(win, &self->processed_state);
+    sync_latched_ui(self);
+  }
 }
 
 void

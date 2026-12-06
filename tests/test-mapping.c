@@ -173,11 +173,13 @@ test_stick_modes_and_clamping(void)
                                  CB_SCROLL_DELAY_MAX,
                                  1e-6);
 
-  /* CB_ACTION_NONE normalizes no_repeat to false */
+  /* CB_ACTION_NONE normalizes mode to CB_ACTION_MODE_DEFAULT */
   CbAction none_nr = cb_action_none();
-  none_nr.no_repeat = true;
+  none_nr.mode = CB_ACTION_MODE_TOGGLE;
   g_assert_true(cb_mapping_config_set_binding(&cfg->mapping, CB_INPUT_NORTH, none_nr));
-  g_assert_false(cb_mapping_config_get_binding(&cfg->mapping, CB_INPUT_NORTH)->no_repeat);
+  g_assert_cmpint(cb_mapping_config_get_binding(&cfg->mapping, CB_INPUT_NORTH)->mode,
+                  ==,
+                  CB_ACTION_MODE_DEFAULT);
 }
 
 static void
@@ -190,15 +192,17 @@ test_json_roundtrip_and_security(void)
   g_autoptr(CbAppConfig) orig = cb_app_config_new();
   cb_app_config_set_portal_restore_token(orig, "secret-restore-token-123");
   CbAction south_act = cb_action_key(KEY_SPACE);
-  south_act.no_repeat = true;
+  south_act.mode = CB_ACTION_MODE_SINGLE_TAP;
   g_assert_true(cb_mapping_config_set_binding(&orig->mapping,
                                               CB_INPUT_SOUTH,
                                               south_act));
+  CbAction r2_act = cb_action_mouse_button(BTN_LEFT);
+  r2_act.mode = CB_ACTION_MODE_TOGGLE;
   g_assert_true(cb_mapping_config_set_binding(&orig->mapping,
                                               CB_INPUT_R2,
-                                              cb_action_mouse_button(BTN_LEFT)));
+                                              r2_act));
   CbAction scr_act = cb_action_scroll(CB_SCROLL_DOWN);
-  scr_act.no_repeat = true;
+  scr_act.mode = CB_ACTION_MODE_SINGLE_TAP;
   g_assert_true(cb_mapping_config_set_binding(&orig->mapping,
                                               CB_INPUT_DPAD_DOWN,
                                               scr_act));
@@ -232,15 +236,15 @@ test_json_roundtrip_and_security(void)
   g_assert_cmpstr(loaded->portal_restore_token, ==, "secret-restore-token-123");
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_SOUTH].type, ==, CB_ACTION_KEY);
   g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_SOUTH].data.keycode, ==, KEY_SPACE);
-  g_assert_true(loaded->mapping.bindings[CB_INPUT_SOUTH].no_repeat);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_SOUTH].mode, ==, CB_ACTION_MODE_SINGLE_TAP);
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_R2].type, ==, CB_ACTION_MOUSE_BUTTON);
   g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_R2].data.mouse_button, ==, BTN_LEFT);
-  g_assert_false(loaded->mapping.bindings[CB_INPUT_R2].no_repeat);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_R2].mode, ==, CB_ACTION_MODE_TOGGLE);
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_DPAD_DOWN].type, ==, CB_ACTION_SCROLL);
   g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_DPAD_DOWN].data.scroll_dir,
                   ==,
                   CB_SCROLL_DOWN);
-  g_assert_true(loaded->mapping.bindings[CB_INPUT_DPAD_DOWN].no_repeat);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_DPAD_DOWN].mode, ==, CB_ACTION_MODE_SINGLE_TAP);
   g_assert_cmpint(loaded->mapping.sticks[CB_STICK_RIGHT].mode, ==, CB_STICK_MODE_MOUSE);
   g_assert_cmpfloat_with_epsilon(loaded->mapping.sticks[CB_STICK_RIGHT].mouse_speed,
                                  1200.0,
@@ -268,7 +272,19 @@ test_json_roundtrip_and_security(void)
   g_assert_error(error, G_FILE_ERROR, G_FILE_ERROR_NOENT);
   g_clear_error(&error);
 
+  /* Legacy JSON with "no_repeat": true loads as CB_ACTION_MODE_SINGLE_TAP */
+  g_autofree char *legacy_path = g_build_filename(tmp_dir, "legacy.json", NULL);
+  const char *legacy_json =
+    "{\"version\":1,\"mapping\":{\"bindings\":{\"west\":{\"type\":\"key\",\"code\":\"KEY_E\",\"no_repeat\":true}}}}";
+  g_assert_true(g_file_set_contents(legacy_path, legacy_json, -1, NULL));
+  g_assert_true(cb_app_config_load_from_file(loaded, legacy_path, &error));
+  g_assert_no_error(error);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_WEST].type, ==, CB_ACTION_KEY);
+  g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_WEST].data.keycode, ==, KEY_E);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_WEST].mode, ==, CB_ACTION_MODE_SINGLE_TAP);
+
   /* Cleanup temp files */
+  g_unlink(legacy_path);
   g_unlink(path);
   g_unlink(corrupt_path);
   g_autofree char *nested_dir = g_build_filename(tmp_dir, "nested", NULL);

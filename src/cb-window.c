@@ -831,6 +831,15 @@ cb_window_set_processed_state(CbWindow *self,
 }
 
 void
+cb_window_set_latched_state(CbWindow *self,
+                            const bool latched[CB_INPUT_COUNT])
+{
+  g_return_if_fail(CB_IS_WINDOW(self));
+  if (self->controller_view != NULL)
+    cb_controller_view_set_latched_state(self->controller_view, latched);
+}
+
+void
 cb_window_show_page(CbWindow *self, const char *page_name)
 {
   g_return_if_fail(CB_IS_WINDOW(self));

@@ -148,10 +148,68 @@ cb_action_scroll(CbScrollDir dir)
   return action;
 }
 
+static bool
+is_valid_action_mode(CbActionMode mode)
+{
+  switch (mode) {
+    case CB_ACTION_MODE_DEFAULT:
+    case CB_ACTION_MODE_SINGLE_TAP:
+    case CB_ACTION_MODE_TOGGLE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static const char *
+action_mode_to_string(CbActionMode mode)
+{
+  switch (mode) {
+    case CB_ACTION_MODE_SINGLE_TAP: return "single_tap";
+    case CB_ACTION_MODE_TOGGLE:     return "toggle";
+    case CB_ACTION_MODE_DEFAULT:
+    default:                        return "default";
+  }
+}
+
+static bool
+action_mode_from_string(const char *str, CbActionMode *out_mode)
+{
+  if (str == NULL)
+    return false;
+  if (g_strcmp0(str, "default") == 0) {
+    *out_mode = CB_ACTION_MODE_DEFAULT;
+    return true;
+  }
+  if (g_strcmp0(str, "single_tap") == 0) {
+    *out_mode = CB_ACTION_MODE_SINGLE_TAP;
+    return true;
+  }
+  if (g_strcmp0(str, "toggle") == 0) {
+    *out_mode = CB_ACTION_MODE_TOGGLE;
+    return true;
+  }
+  return false;
+}
+
+const char *
+cb_action_mode_to_display_name(CbActionMode mode)
+{
+  switch (mode) {
+    case CB_ACTION_MODE_SINGLE_TAP: return "Single Tap";
+    case CB_ACTION_MODE_TOGGLE:     return "Toggle";
+    case CB_ACTION_MODE_DEFAULT:
+    default:                        return "Default";
+  }
+}
+
 bool
 cb_action_is_valid(const CbAction *action)
 {
   if (action == NULL)
+    return false;
+
+  if (!is_valid_action_mode(action->mode))
     return false;
 
   switch (action->type) {
@@ -368,7 +426,7 @@ cb_mapping_config_set_binding(CbMappingConfig *mapping,
     return false;
 
   if (action.type == CB_ACTION_NONE)
-    action.no_repeat = false;
+    action.mode = CB_ACTION_MODE_DEFAULT;
 
   mapping->bindings[input] = action;
   return true;
@@ -627,9 +685,9 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
       default:
         break;
     }
-    if (action->no_repeat) {
-      json_builder_set_member_name(builder, "no_repeat");
-      json_builder_add_boolean_value(builder, TRUE);
+    if (action->mode != CB_ACTION_MODE_DEFAULT) {
+      json_builder_set_member_name(builder, "mode");
+      json_builder_add_string_value(builder, action_mode_to_string(action->mode));
     }
     json_builder_end_object(builder);
   }
@@ -814,8 +872,18 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
         if (act_obj == NULL)
           continue;
 
-        bool no_repeat = false;
-        json_object_get_safe_bool(act_obj, "no_repeat", &no_repeat);
+        CbActionMode action_mode = CB_ACTION_MODE_DEFAULT;
+        const char *mode_str = json_object_get_safe_string(act_obj, "mode");
+        if (mode_str != NULL) {
+          action_mode_from_string(mode_str, &action_mode);
+        } else {
+          /* Backwards compatibility with legacy "no_repeat": true */
+          bool legacy_no_repeat = false;
+          if (json_object_get_safe_bool(act_obj, "no_repeat", &legacy_no_repeat) &&
+              legacy_no_repeat) {
+            action_mode = CB_ACTION_MODE_SINGLE_TAP;
+          }
+        }
 
         const char *type_str = json_object_get_safe_string(act_obj, "type");
         if (g_strcmp0(type_str, "key") == 0) {
@@ -824,7 +892,7 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
           if (cb_keycode_from_name(code_str, &code) &&
               cb_keycode_is_valid_key(code)) {
             CbAction act = cb_action_key(code);
-            act.no_repeat = no_repeat;
+            act.mode = action_mode;
             cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
           }
         } else if (g_strcmp0(type_str, "mouse_button") == 0) {
@@ -833,7 +901,7 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
           if (cb_keycode_from_name(code_str, &code) &&
               cb_keycode_is_valid_mouse_button(code)) {
             CbAction act = cb_action_mouse_button(code);
-            act.no_repeat = no_repeat;
+            act.mode = action_mode;
             cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
           }
         } else if (g_strcmp0(type_str, "scroll") == 0) {
@@ -841,7 +909,7 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
           CbScrollDir dir;
           if (scroll_dir_from_string(dir_str, &dir)) {
             CbAction act = cb_action_scroll(dir);
-            act.no_repeat = no_repeat;
+            act.mode = action_mode;
             cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
           }
         }

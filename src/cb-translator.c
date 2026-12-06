@@ -38,6 +38,7 @@ release_slot(CbTranslator *self, CbInputId input)
 {
   CbAction prev_act = self->held_actions[input];
   self->held_actions[input] = cb_action_none();
+  self->latched[input] = false;
   self->scroll_delay_rem[input] = 0.0;
   self->scroll_accum[input] = 0.0;
   self->pulse_remaining[input] = 0.0;
@@ -86,11 +87,15 @@ press_slot(CbTranslator *self,
   if (action == NULL || action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
     return;
 
+  bool single_tap = (action->mode == CB_ACTION_MODE_SINGLE_TAP);
+  bool toggle = (action->mode == CB_ACTION_MODE_TOGGLE);
+
   switch (action->type) {
     case CB_ACTION_KEY: {
       bool was_up = (count_held_key(self, action->data.keycode) == 0);
       self->held_actions[input] = *action;
-      self->pulse_remaining[input] = action->no_repeat ? CB_TAP_PULSE_SEC : 0.0;
+      self->latched[input] = toggle;
+      self->pulse_remaining[input] = single_tap ? CB_TAP_PULSE_SEC : 0.0;
       if (was_up && self->sink.send_key != NULL)
         self->sink.send_key(self->sink_user_data, action->data.keycode, true);
       break;
@@ -99,7 +104,8 @@ press_slot(CbTranslator *self,
     case CB_ACTION_MOUSE_BUTTON: {
       bool was_up = (count_held_mouse_button(self, action->data.mouse_button) == 0);
       self->held_actions[input] = *action;
-      self->pulse_remaining[input] = action->no_repeat ? CB_TAP_PULSE_SEC : 0.0;
+      self->latched[input] = toggle;
+      self->pulse_remaining[input] = single_tap ? CB_TAP_PULSE_SEC : 0.0;
       if (was_up && self->sink.send_mouse_button != NULL) {
         self->sink.send_mouse_button(self->sink_user_data,
                                      action->data.mouse_button,
@@ -110,7 +116,8 @@ press_slot(CbTranslator *self,
 
     case CB_ACTION_SCROLL:
       self->held_actions[input] = *action;
-      self->scroll_delay_rem[input] = action->no_repeat
+      self->latched[input] = toggle;
+      self->scroll_delay_rem[input] = single_tap
                                         ? 0.0
                                         : sanitized_scroll_delay_sec(mapping);
       self->scroll_accum[input] = 0.0;
@@ -156,19 +163,26 @@ cb_translator_update(CbTranslator *self,
     bool is_active = state->active[i];
 
     if (was_active && !is_active) {
-      /* Leave active one-shot pulses running to completion; avoid double-release */
-      if (self->pulse_remaining[i] <= 0.0 &&
+      /* Latched Toggle actions stay active until the next press;
+       * Single Tap pulses run to completion (25 ms) without premature cut. */
+      if (!self->latched[i] &&
+          self->pulse_remaining[i] <= 0.0 &&
           self->held_actions[i].type != CB_ACTION_NONE) {
         release_slot(self, (CbInputId)i);
       }
     } else if (!was_active && is_active) {
-      /* Finish any previous still-pulsing slot before re-pressing on rapid re-tap */
-      if (self->held_actions[i].type != CB_ACTION_NONE)
+      if (self->latched[i]) {
+        /* Second press unlatches / stops the toggled action */
         release_slot(self, (CbInputId)i);
+      } else {
+        /* Finish any previous still-pulsing slot before re-pressing */
+        if (self->held_actions[i].type != CB_ACTION_NONE)
+          release_slot(self, (CbInputId)i);
 
-      if (cb_mapping_config_is_input_active(mapping, (CbInputId)i)) {
-        const CbAction *act = cb_mapping_config_get_binding(mapping, (CbInputId)i);
-        press_slot(self, (CbInputId)i, act, mapping);
+        if (cb_mapping_config_is_input_active(mapping, (CbInputId)i)) {
+          const CbAction *act = cb_mapping_config_get_binding(mapping, (CbInputId)i);
+          press_slot(self, (CbInputId)i, act, mapping);
+        }
       }
     }
 
@@ -192,7 +206,7 @@ cb_translator_tick(CbTranslator *self,
 
   double dt = CLAMP(dt_sec, 0.0, CB_MAX_TICK_DT_SEC);
 
-  /* 1. Expire active one-shot no_repeat pulses */
+  /* 1. Expire active Single Tap pulses */
   for (int i = 0; i < CB_INPUT_COUNT; i++) {
     if (self->pulse_remaining[i] > 0.0) {
       self->pulse_remaining[i] -= dt;
@@ -209,7 +223,7 @@ cb_translator_tick(CbTranslator *self,
   if ((fabs(dx) > 1e-4 || fabs(dy) > 1e-4) && self->sink.send_pointer_motion != NULL)
     self->sink.send_pointer_motion(self->sink_user_data, dx, dy);
 
-  /* 3. Delayed scroll repeat (skipped when global scroll_rate == 0 or per-action no_repeat) */
+  /* 3. Delayed scroll repeat (Default and latched Toggle; never Single Tap or rate == 0) */
   double rate = isfinite(mapping->scroll_rate)
                   ? CLAMP(mapping->scroll_rate, CB_SCROLL_RATE_MIN, CB_SCROLL_RATE_MAX)
                   : CB_SCROLL_RATE_DEFAULT;
@@ -220,7 +234,7 @@ cb_translator_tick(CbTranslator *self,
 
   for (int i = 0; i < CB_INPUT_COUNT; i++) {
     if (self->held_actions[i].type != CB_ACTION_SCROLL ||
-        self->held_actions[i].no_repeat) {
+        self->held_actions[i].mode == CB_ACTION_MODE_SINGLE_TAP) {
       continue;
     }
 
@@ -258,6 +272,7 @@ cb_translator_release_all(CbTranslator *self)
     if (self->held_actions[i].type != CB_ACTION_NONE)
       release_slot(self, (CbInputId)i);
     self->prev_active[i] = false;
+    self->latched[i] = false;
     self->scroll_delay_rem[i] = 0.0;
     self->scroll_accum[i] = 0.0;
     self->pulse_remaining[i] = 0.0;
@@ -273,6 +288,7 @@ cb_translator_reset_state(CbTranslator *self)
   g_return_if_fail(self != NULL);
 
   memset(self->prev_active, 0, sizeof(self->prev_active));
+  memset(self->latched, 0, sizeof(self->latched));
   memset(self->held_actions, 0, sizeof(self->held_actions));
   memset(self->scroll_delay_rem, 0, sizeof(self->scroll_delay_rem));
   memset(self->scroll_accum, 0, sizeof(self->scroll_accum));
@@ -296,4 +312,13 @@ cb_translator_sync_without_emitting(CbTranslator *self,
 
   self->mouse_vx = isfinite(state->mouse_vx) ? state->mouse_vx : 0.0;
   self->mouse_vy = isfinite(state->mouse_vy) ? state->mouse_vy : 0.0;
+}
+
+void
+cb_translator_get_latched(const CbTranslator *self,
+                          bool out_latched[CB_INPUT_COUNT])
+{
+  g_return_if_fail(self != NULL);
+  g_return_if_fail(out_latched != NULL);
+  memcpy(out_latched, self->latched, sizeof(self->latched));
 }

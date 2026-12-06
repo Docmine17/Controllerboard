@@ -249,9 +249,9 @@ test_no_repeat_scroll_and_zero_rate(void)
   cb_mapping_config_set_scroll_repeat_delay_ms(&mapping, 0.0);
   cb_mapping_config_set_scroll_rate(&mapping, 20.0);
 
-  /* Per-action no_repeat = true -> strictly 1 step even when held 500 ms */
+  /* Per-action Single Tap -> strictly 1 step even when held 500 ms */
   CbAction nr_scroll = cb_action_scroll(CB_SCROLL_DOWN);
-  nr_scroll.no_repeat = true;
+  nr_scroll.mode = CB_ACTION_MODE_SINGLE_TAP;
   g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_L1, nr_scroll));
 
   CbProcessedInputState st = {0};
@@ -289,13 +289,13 @@ test_no_repeat_single_tap_pulse(void)
   cb_mapping_config_reset(&mapping);
 
   CbAction tap_e = cb_action_key(KEY_E);
-  tap_e.no_repeat = true;
+  tap_e.mode = CB_ACTION_MODE_SINGLE_TAP;
   g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_NORTH, tap_e));
   /* Also bind SOUTH as normal hold KEY_E to verify mixed refcounting */
   g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, cb_action_key(KEY_E)));
 
   CbAction tap_lmb = cb_action_mouse_button(BTN_LEFT);
-  tap_lmb.no_repeat = true;
+  tap_lmb.mode = CB_ACTION_MODE_SINGLE_TAP;
   g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_EAST, tap_lmb));
 
   CbProcessedInputState st = {0};
@@ -366,6 +366,92 @@ test_no_repeat_single_tap_pulse(void)
 }
 
 static void
+test_toggle_latch_mode(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  cb_mapping_config_set_scroll_repeat_delay_ms(&mapping, 100.0);
+  cb_mapping_config_set_scroll_rate(&mapping, 10.0); /* 0.10s per step */
+
+  CbAction toggle_shift = cb_action_key(KEY_LEFTSHIFT);
+  toggle_shift.mode = CB_ACTION_MODE_TOGGLE;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_L3, toggle_shift));
+
+  CbAction toggle_scroll = cb_action_scroll(CB_SCROLL_DOWN);
+  toggle_scroll.mode = CB_ACTION_MODE_TOGGLE;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_R3, toggle_scroll));
+
+  CbProcessedInputState st = {0};
+  bool latched[CB_INPUT_COUNT] = {0};
+
+  /* Tap L3 once -> KEY_LEFTSHIFT down, stays held after physical release */
+  st.active[CB_INPUT_L3] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_LEFTSHIFT);
+  g_assert_true(rec.events[0].pressed);
+
+  cb_translator_get_latched(&tr, latched);
+  g_assert_true(latched[CB_INPUT_L3]);
+
+  st.active[CB_INPUT_L3] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1); /* Still latched down */
+
+  /* Tap L3 a second time -> unlatches and releases KEY_LEFTSHIFT */
+  st.active[CB_INPUT_L3] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_LEFTSHIFT);
+  g_assert_false(rec.events[1].pressed);
+
+  cb_translator_get_latched(&tr, latched);
+  g_assert_false(latched[CB_INPUT_L3]);
+
+  st.active[CB_INPUT_L3] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  /* Toggle scroll on R3: tap once -> repeats while released; tap again -> stops */
+  st.active[CB_INPUT_R3] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  st.active[CB_INPUT_R3] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 3); /* Immediate step */
+
+  /* Advance 200 ms (100ms delay + 100ms interval) -> emits repeated step while released */
+  for (int i = 0; i < 4; i++)
+    cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_cmpint(rec.events[3].kind, ==, MOCK_EV_SCROLL);
+
+  /* Tap R3 again -> stops repeating */
+  st.active[CB_INPUT_R3] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  st.active[CB_INPUT_R3] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  for (int i = 0; i < 4; i++)
+    cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 4);
+
+  /* release_all() clears latched keys cleanly */
+  st.active[CB_INPUT_L3] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  st.active[CB_INPUT_L3] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 5);
+  cb_translator_release_all(&tr);
+  g_assert_cmpuint(rec.count, ==, 6);
+  g_assert_false(rec.events[5].pressed);
+  cb_translator_get_latched(&tr, latched);
+  g_assert_false(latched[CB_INPUT_L3]);
+}
+
+static void
 test_release_all_and_sync_without_emitting(void)
 {
   MockRecorder rec = {0};
@@ -406,6 +492,7 @@ main(int argc, char *argv[])
   g_test_add_func("/translator/scroll_repeat_delay_and_pointer_tick", test_scroll_repeat_delay_and_pointer_tick);
   g_test_add_func("/translator/no_repeat_scroll_and_zero_rate", test_no_repeat_scroll_and_zero_rate);
   g_test_add_func("/translator/no_repeat_single_tap_pulse", test_no_repeat_single_tap_pulse);
+  g_test_add_func("/translator/toggle_latch_mode", test_toggle_latch_mode);
   g_test_add_func("/translator/release_all_and_sync_without_emitting", test_release_all_and_sync_without_emitting);
 
   return g_test_run();

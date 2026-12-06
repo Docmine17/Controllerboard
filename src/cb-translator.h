@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CB_TAP_PULSE_SEC 0.025 /* 25 ms one-shot pulse for no_repeat keys/buttons */
+#define CB_TAP_PULSE_SEC 0.025 /* 25 ms one-shot pulse for Single Tap keys/buttons */
 
 typedef struct {
   void (*send_key)(void *user_data, uint32_t evdev_keycode, bool pressed);
@@ -20,6 +20,7 @@ typedef struct {
   void *sink_user_data;
 
   bool prev_active[CB_INPUT_COUNT];
+  bool latched[CB_INPUT_COUNT];
   CbAction held_actions[CB_INPUT_COUNT];
   double scroll_delay_rem[CB_INPUT_COUNT];
   double scroll_accum[CB_INPUT_COUNT];
@@ -35,24 +36,24 @@ void cb_translator_init(CbTranslator *self,
 
 /**
  * Process a new logical input state snapshot against the active mapping,
- * emitting press/release events (with refcounting for shared keys/buttons)
- * and updating continuous pointer velocity.
+ * emitting press/release events (with refcounting for shared keys/buttons,
+ * Single Tap pulses, and Toggle latching) and updating continuous pointer velocity.
  */
 void cb_translator_update(CbTranslator *self,
                           const CbMappingConfig *mapping,
                           const CbProcessedInputState *state);
 
 /**
- * Advance time-based outputs (one-shot no_repeat pulses, smooth analog-stick
- * pointer motion, and delayed scroll repeat). dt_sec is clamped to [0.0, 0.05].
+ * Advance time-based outputs (Single Tap pulses, smooth analog-stick pointer
+ * motion, and delayed scroll repeat). dt_sec is clamped to [0.0, 0.05].
  */
 void cb_translator_tick(CbTranslator *self,
                         double dt_sec,
                         const CbMappingConfig *mapping);
 
 /**
- * Release every currently held virtual keyboard key and mouse button cleanly
- * (including active one-shot pulses), and clear scroll/velocity state.
+ * Release every currently held or latched virtual keyboard key and mouse button
+ * cleanly, and clear scroll/velocity state.
  */
 void cb_translator_release_all(CbTranslator *self);
 
@@ -68,3 +69,9 @@ void cb_translator_reset_state(CbTranslator *self);
  */
 void cb_translator_sync_without_emitting(CbTranslator *self,
                                          const CbProcessedInputState *state);
+
+/**
+ * Copy currently latched Toggle input flags into out_latched[CB_INPUT_COUNT].
+ */
+void cb_translator_get_latched(const CbTranslator *self,
+                               bool out_latched[CB_INPUT_COUNT]);

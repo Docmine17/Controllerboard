@@ -24,6 +24,8 @@ void cb_window_sync_portal_state(CbWindow *self,
                                  const char *message);
 void cb_window_set_processed_state(CbWindow *self,
                                    const CbProcessedInputState *state);
+void cb_window_set_latched_state(CbWindow *self,
+                                 const bool latched[CB_INPUT_COUNT]);
 void cb_window_show_page(CbWindow *self, const char *page_name);
 void cb_window_add_toast(CbWindow *self, const char *title);
 
