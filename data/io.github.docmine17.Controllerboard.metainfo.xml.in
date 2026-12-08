@@ -9,9 +9,10 @@
 
   <description>
     <p>
-      Controllerboard maps Xbox, PlayStation, and Nintendo gamepads to keyboard keys,
-      mouse movement, mouse buttons, and scroll events using the Linux RemoteDesktop
-      desktop portal and libei — without requiring root access or uinput rules.
+      Controllerboard maps Xbox, PlayStation, Nintendo, and generic gamepads to
+      keyboard keys, mouse movement, mouse buttons, and scroll events using the
+      Linux RemoteDesktop desktop portal and libei — without requiring root
+      access or uinput rules.
     </p>
     <p>
       Features include automatic controller layout detection, a soft monochromatic
@@ -45,9 +46,9 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.1.0" date="2026-12-06">
+    <release version="1.0.0" date="2026-12-08">
       <description>
-        <p>Initial release with SDL3 gamepad support, Xbox/PlayStation/Nintendo diagrams, RemoteDesktop portal with libei injection, and Default/Single Tap/Toggle action modes.</p>
+        <p>First stable release with SDL3 gamepad support, Xbox/PlayStation/Nintendo/Generic interactive diagrams, RemoteDesktop portal with libei injection, whole-stick analog mouse control, and Default/Single Tap/Toggle action modes.</p>
       </description>
     </release>
   </releases>
