@@ -55,9 +55,15 @@ verify_controller_svg(CbControllerLayout layout)
     g_assert_true(cb_svg_extract_geometry(handle, &geom, &error));
     g_assert_no_error(error);
 
-    /* All 19 mandatory elements must have valid boxes within [0..600, 0..400] */
+    /* All present elements must have valid boxes within [0..600, 0..400].
+     * Generic layout intentionally omits #btn-guide (hardware Analog switch). */
+    bool expect_guide = (layout != CB_LAYOUT_UNKNOWN);
     for (int i = 0; i < CB_SVG_EL_COUNT; i++) {
       const CbSvgRect *r = &geom.rects[i];
+      if (i == CB_SVG_EL_GUIDE && !expect_guide) {
+        g_assert_false(r->valid);
+        continue;
+      }
       g_assert_true(r->valid);
       g_assert_cmpfloat(r->x, >=, 0.0);
       g_assert_cmpfloat(r->y, >=, 0.0);
@@ -68,12 +74,18 @@ verify_controller_svg(CbControllerLayout layout)
     }
 
     /* Spatial anti-crossing invariants */
-    g_assert_cmpfloat(rect_cx(&geom.rects[CB_SVG_EL_BACK]),
-                      <,
-                      rect_cx(&geom.rects[CB_SVG_EL_GUIDE]));
-    g_assert_cmpfloat(rect_cx(&geom.rects[CB_SVG_EL_GUIDE]),
-                      <,
-                      rect_cx(&geom.rects[CB_SVG_EL_START]));
+    if (expect_guide) {
+      g_assert_cmpfloat(rect_cx(&geom.rects[CB_SVG_EL_BACK]),
+                        <,
+                        rect_cx(&geom.rects[CB_SVG_EL_GUIDE]));
+      g_assert_cmpfloat(rect_cx(&geom.rects[CB_SVG_EL_GUIDE]),
+                        <,
+                        rect_cx(&geom.rects[CB_SVG_EL_START]));
+    } else {
+      g_assert_cmpfloat(rect_cx(&geom.rects[CB_SVG_EL_BACK]),
+                        <,
+                        rect_cx(&geom.rects[CB_SVG_EL_START]));
+    }
 
     g_assert_cmpfloat(rect_cy(&geom.rects[CB_SVG_EL_L2]),
                       <,
@@ -107,8 +119,8 @@ verify_controller_svg(CbControllerLayout layout)
                       <=,
                       2.0);
 
-    /* Layout-specific left side ordering (Xbox/Nintendo vs PlayStation) */
-    if (layout == CB_LAYOUT_PLAYSTATION) {
+    /* Layout-specific left side ordering (Xbox/Nintendo vs PlayStation/Generic) */
+    if (layout == CB_LAYOUT_PLAYSTATION || layout == CB_LAYOUT_UNKNOWN) {
       g_assert_cmpfloat(rect_cy(&geom.rects[CB_SVG_EL_DPAD_DOWN]),
                         <,
                         rect_cy(&geom.rects[CB_SVG_EL_STICK_LEFT]));
@@ -147,6 +159,12 @@ test_nintendo_svg(void)
 }
 
 static void
+test_generic_svg(void)
+{
+  verify_controller_svg(CB_LAYOUT_UNKNOWN);
+}
+
+static void
 test_stylesheet_locale_safety(void)
 {
   const char *prev_locale = setlocale(LC_NUMERIC, NULL);
@@ -176,6 +194,7 @@ main(int argc, char *argv[])
   g_test_add_func("/svg/xbox", test_xbox_svg);
   g_test_add_func("/svg/playstation", test_playstation_svg);
   g_test_add_func("/svg/nintendo", test_nintendo_svg);
+  g_test_add_func("/svg/generic", test_generic_svg);
 
   return g_test_run();
 }

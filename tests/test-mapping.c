@@ -310,7 +310,16 @@ test_input_display_names(void)
     }
   }
 
-  /* Layout-specific face and shoulder names */
+  /* Layout-specific face, center, and shoulder names */
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_SOUTH), ==, "South");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_EAST), ==, "East");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_WEST), ==, "West");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_NORTH), ==, "North");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_BACK), ==, "Back");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_GUIDE), ==, "Guide");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_START), ==, "Start");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_L1), ==, "L1");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_L2), ==, "L2");
   g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_XBOX, CB_INPUT_SOUTH), ==, "A");
   g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_PLAYSTATION, CB_INPUT_SOUTH), ==, "Cross");
   g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_NINTENDO, CB_INPUT_SOUTH), ==, "B");

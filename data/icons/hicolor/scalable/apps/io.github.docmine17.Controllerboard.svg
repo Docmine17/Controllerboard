@@ -1,171 +1,187 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
-    <!-- Soft ground shadow beneath gamepad grips -->
-    <radialGradient id="ground-shadow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#000000" stop-opacity="0.24"/>
-      <stop offset="68%" stop-color="#000000" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    <!-- Solid 3D bottom extrusion / keycap base rim -->
+    <linearGradient id="base-extrusion" x1="12" y1="0" x2="116" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#12407c"/>
+      <stop offset="12%" stop-color="#1856a3"/>
+      <stop offset="50%" stop-color="#1f69c2"/>
+      <stop offset="88%" stop-color="#1856a3"/>
+      <stop offset="100%" stop-color="#12407c"/>
+    </linearGradient>
+
+    <!-- Outer sloped keycap skirt body -->
+    <linearGradient id="skirt-body" x1="64" y1="12" x2="64" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6ca8ef"/>
+      <stop offset="14%" stop-color="#3c8ae6"/>
+      <stop offset="68%" stop-color="#2873cf"/>
+      <stop offset="94%" stop-color="#1a5fb4"/>
+      <stop offset="100%" stop-color="#206cc6"/>
+    </linearGradient>
+
+    <!-- Smooth left & right angled skirt shading -->
+    <linearGradient id="wall-left" x1="12" y1="56" x2="26" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1858a8" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#3584e4" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="wall-right" x1="116" y1="56" x2="102" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1858a8" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#3584e4" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Top bevel light catch -->
+    <linearGradient id="wall-top" x1="64" y1="12" x2="64" y2="21" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a8ccf5" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#62a0ea" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Front (bottom) sloped keycap wall -->
+    <linearGradient id="wall-front" x1="64" y1="90" x2="64" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1c67c2" stop-opacity="0.88"/>
+      <stop offset="82%" stop-color="#165099" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#1b60b5" stop-opacity="0.92"/>
+    </linearGradient>
+
+    <!-- Sculpted concave keycap top dish (upper shadow -> luminous lower curve) -->
+    <linearGradient id="dish-fill" x1="64" y1="18" x2="64" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2a75d4"/>
+      <stop offset="32%" stop-color="#3786e6"/>
+      <stop offset="76%" stop-color="#5398e9"/>
+      <stop offset="100%" stop-color="#6ba8f0"/>
+    </linearGradient>
+
+    <!-- Subtle radial bowl sheen on lower concave surface -->
+    <radialGradient id="dish-bowl" cx="64" cy="78" r="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a8ccf5" stop-opacity="0.34"/>
+      <stop offset="62%" stop-color="#62a0ea" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#1c71d8" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Shoulder bumpers (L1 / R1) -->
-    <linearGradient id="bumper-grad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#68666e"/>
-      <stop offset="55%" stop-color="#45424e"/>
-      <stop offset="100%" stop-color="#282433"/>
+    <!-- Dish perimeter specular rim -->
+    <linearGradient id="dish-rim" x1="64" y1="18" x2="64" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8cc0f7" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#62a0ea" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#c0ddfb" stop-opacity="0.88"/>
     </linearGradient>
 
-    <!-- 3D bottom extrusion / tactile hardware depth -->
-    <linearGradient id="body-depth" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#77767b"/>
-      <stop offset="50%" stop-color="#5a5862"/>
-      <stop offset="100%" stop-color="#383442"/>
+    <!-- Outer skirt edge definition (clean contrast on both light and dark themes) -->
+    <linearGradient id="outer-rim" x1="64" y1="12" x2="64" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#bddafa" stop-opacity="0.7"/>
+      <stop offset="50%" stop-color="#62a0ea" stop-opacity="0.18"/>
+      <stop offset="92%" stop-color="#62a0ea" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#123d75" stop-opacity="0.5"/>
     </linearGradient>
 
-    <!-- Main gamepad top shell: soft satin cool light-gray to mid-slate -->
-    <linearGradient id="body-face" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#eeedeb"/>
-      <stop offset="45%" stop-color="#d8d7d4"/>
-      <stop offset="100%" stop-color="#b8b7b4"/>
+    <!-- Gamepad satin-white body gradient -->
+    <linearGradient id="gamepad-fill" x1="64" y1="34" x2="64" y2="77" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="68%" stop-color="#f7f9fd"/>
+      <stop offset="100%" stop-color="#dfeaf8"/>
     </linearGradient>
 
-    <!-- Crisp top specular bevel highlight -->
-    <linearGradient id="body-highlight" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85"/>
-      <stop offset="28%" stop-color="#ffffff" stop-opacity="0.2"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    <!-- Gamepad shoulder bumper tint -->
+    <linearGradient id="bumper-fill" x1="64" y1="30" x2="64" y2="37" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#dbeafc"/>
+      <stop offset="100%" stop-color="#accff6"/>
     </linearGradient>
 
-    <!-- Recessed circular control wells -->
-    <linearGradient id="well-grad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#aeb0b2"/>
-      <stop offset="100%" stop-color="#e5e4e2"/>
+    <!-- Recessed double-shot cutouts (D-pad & 4 face buttons) -->
+    <linearGradient id="cutout-fill" x1="64" y1="40" x2="64" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#154d96"/>
+      <stop offset="100%" stop-color="#2570cc"/>
     </linearGradient>
 
-    <!-- Sleek charcoal center bridge inlay -->
-    <linearGradient id="bridge-grad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#4c4955"/>
-      <stop offset="100%" stop-color="#2c2836"/>
-    </linearGradient>
-
-    <!-- Charcoal hardware controls (D-pad & face buttons) -->
-    <linearGradient id="control-grad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#585562"/>
-      <stop offset="100%" stop-color="#2c2836"/>
-    </linearGradient>
-
-    <!-- Subtle Adwaita blue status LED glow -->
-    <linearGradient id="led-grad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#3584e4"/>
-      <stop offset="50%" stop-color="#8abcf7"/>
-      <stop offset="100%" stop-color="#3584e4"/>
-    </linearGradient>
-
-    <!-- Keycap badge: outer 3D tapered skirt -->
-    <linearGradient id="keycap-base" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#3584e4"/>
-      <stop offset="55%" stop-color="#1c71d8"/>
-      <stop offset="100%" stop-color="#1a5fb4"/>
-    </linearGradient>
-
-    <!-- Keycap badge: raised top face -->
-    <linearGradient id="keycap-top" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#62a0ea"/>
-      <stop offset="100%" stop-color="#3584e4"/>
-    </linearGradient>
-
-    <!-- Keycap top inner rim highlight -->
-    <linearGradient id="keycap-rim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#b5d4f7" stop-opacity="0.9"/>
-      <stop offset="50%" stop-color="#99c1f1" stop-opacity="0.1"/>
-      <stop offset="100%" stop-color="#1a5fb4" stop-opacity="0.2"/>
-    </linearGradient>
-
-    <!-- Clip path for gamepad shell surface details & cast shadows -->
-    <clipPath id="shell-clip">
-      <path d="M 44,24 L 84,24 C 99,24 110,33 114,49 C 117,63 118,80 113,92 C 109,101 97,102 91,94 C 86,87 82,78 75,78 L 53,78 C 46,78 42,87 37,94 C 31,102 19,101 15,92 C 10,80 11,63 14,49 C 18,33 29,24 44,24 Z"/>
+    <!-- Clip path for outer keycap skirt -->
+    <clipPath id="skirt-clip">
+      <rect x="12" y="12" width="104" height="98" rx="16" ry="16"/>
     </clipPath>
   </defs>
 
-  <!-- Subtle ground contact shadows -->
-  <ellipse cx="32" cy="105" rx="21" ry="5.5" fill="url(#ground-shadow)"/>
-  <ellipse cx="96" cy="118.5" rx="22" ry="4.5" fill="url(#ground-shadow)"/>
+  <!-- 1. Solid 3D bottom extrusion / base rim -->
+  <rect x="12" y="20" width="104" height="96" rx="16" ry="16" fill="url(#base-extrusion)"/>
 
-  <!-- Shoulder bumpers (L1 / R1) -->
-  <path d="M 24,29 C 24,22 29,18 37,18 L 46,18 C 49,18 51,20 51,23 L 51,29 Z" fill="url(#bumper-grad)"/>
-  <path d="M 27.5,20.2 C 30.5,19 34,19 46,19" fill="none" stroke="#9a9996" stroke-width="1.2" stroke-linecap="round" opacity="0.55"/>
-  <path d="M 104,29 C 104,22 99,18 91,18 L 82,18 C 79,18 77,20 77,23 L 77,29 Z" fill="url(#bumper-grad)"/>
-  <path d="M 100.5,20.2 C 97.5,19 94,19 82,19" fill="none" stroke="#9a9996" stroke-width="1.2" stroke-linecap="round" opacity="0.55"/>
+  <!-- 2. Sculpted outer keycap skirt & angled walls -->
+  <g clip-path="url(#skirt-clip)">
+    <!-- Base skirt body -->
+    <rect x="12" y="12" width="104" height="98" rx="16" ry="16" fill="url(#skirt-body)"/>
 
-  <!-- Gamepad 3D base extrusion (GNOME HIG tactile depth) -->
-  <path d="M 44,29 L 84,29 C 99,29 110,38 114,54 C 117,68 118,85 113,97 C 109,106 97,107 91,99 C 86,92 82,83 75,83 L 53,83 C 46,83 42,92 37,99 C 31,107 19,106 15,97 C 10,85 11,68 14,54 C 18,38 29,29 44,29 Z" fill="url(#body-depth)"/>
+    <!-- Front (bottom) sloped keycap wall aligned smoothly to corner tangents -->
+    <path d="M 12 110 L 116 110 L 111.3 105.3 L 103.2 90.2 L 24.8 90.2 L 16.7 105.3 Z" fill="url(#wall-front)"/>
 
-  <!-- Gamepad main top shell -->
-  <path d="M 44,24 L 84,24 C 99,24 110,33 114,49 C 117,63 118,80 113,92 C 109,101 97,102 91,94 C 86,87 82,78 75,78 L 53,78 C 46,78 42,87 37,94 C 31,102 19,101 15,92 C 10,80 11,63 14,49 C 18,33 29,24 44,24 Z" fill="url(#body-face)"/>
+    <!-- Top sloped bevel highlight -->
+    <rect x="12" y="12" width="104" height="10" fill="url(#wall-top)"/>
 
-  <!-- Shell interior details & cast shadow clipped cleanly to gamepad surface -->
-  <g clip-path="url(#shell-clip)">
-    <!-- Unified minimalist charcoal lower-center bridge (clean DualSense-like seam) -->
-    <path d="M 45,58 C 45,54 48,51 52,51 L 76,51 C 80,51 83,54 83,58 L 86,82 L 42,82 Z" fill="url(#bridge-grad)"/>
-    <!-- Subtle inner top edge highlight along bridge -->
-    <path d="M 47.5,56.5 C 47.5,53.8 49.5,52.2 52.5,52.2 L 75.5,52.2 C 78.5,52.2 80.5,53.8 80.5,56.5" fill="none" stroke="#ffffff" stroke-width="1" opacity="0.22"/>
+    <!-- Smooth left and right sloped side-wall shading -->
+    <rect x="12" y="12" width="14" height="98" fill="url(#wall-left)"/>
+    <rect x="102" y="12" width="14" height="98" fill="url(#wall-right)"/>
 
-    <!-- Soft shadow cast by the overlapping blue keycap onto the gamepad body -->
-    <rect x="70" y="70" width="48" height="48" rx="12" fill="#1b1824" opacity="0.28"/>
+    <!-- Soft corner bevel highlights on top shoulders -->
+    <line x1="16.7" y1="16.7" x2="24.8" y2="21.8" stroke="#b5d6fa" stroke-opacity="0.32" stroke-width="1.4" stroke-linecap="round"/>
+    <line x1="111.3" y1="16.7" x2="103.2" y2="21.8" stroke="#b5d6fa" stroke-opacity="0.32" stroke-width="1.4" stroke-linecap="round"/>
+
+    <!-- Subtle continuous bottom front rim catch-light -->
+    <rect x="13" y="13" width="102" height="96" rx="15" ry="15" fill="none" stroke="#85baf4" stroke-opacity="0.22" stroke-width="1"/>
   </g>
 
-  <!-- Crisp inner top specular bevel -->
-  <path d="M 44,25.2 L 84,25.2 C 98.4,25.2 108.9,33.8 112.8,49.3 C 115.7,63.1 116.7,79.6 111.9,91.5 C 108.1,99.8 97.4,100.7 91.9,93.2 C 86.8,86.1 82.6,76.8 75,76.8 L 53,76.8 C 45.4,76.8 41.2,86.1 36.1,93.2 C 30.6,100.7 19.9,99.8 16.1,91.5 C 11.3,79.6 12.3,63.1 15.2,49.3 C 19.1,33.8 29.6,25.2 44,25.2 Z" fill="none" stroke="url(#body-highlight)" stroke-width="2"/>
+  <!-- Crisp outer edge definition stroke -->
+  <rect x="12.5" y="12.5" width="103" height="97" rx="15.5" ry="15.5" fill="none" stroke="url(#outer-rim)" stroke-width="1"/>
 
-  <!-- Ultra-subtle outer contour rim so top edge stays crisp on light backgrounds -->
-  <path d="M 44,24 L 84,24 C 99,24 110,33 114,49 C 117,63 118,80 113,92 C 109,101 97,102 91,94 C 86,87 82,78 75,78 L 53,78 C 46,78 42,87 37,94 C 31,102 19,101 15,92 C 10,80 11,63 14,49 C 18,33 29,24 44,24 Z" fill="none" stroke="#241f31" stroke-width="1" opacity="0.14"/>
+  <!-- 3. Sculpted concave top keycap dish -->
+  <rect x="21" y="18" width="86" height="76" rx="13" ry="13" fill="url(#dish-fill)"/>
+  <rect x="21" y="18" width="86" height="76" rx="13" ry="13" fill="url(#dish-bowl)"/>
+  <rect x="21.5" y="18.5" width="85" height="75" rx="12.5" ry="12.5" fill="none" stroke="url(#dish-rim)" stroke-width="1.25"/>
 
-  <!-- Two clean minimal pill menu buttons on upper center bridge -->
-  <rect x="52" y="37" width="8.5" height="3.6" rx="1.8" fill="#77767b"/>
-  <rect x="67.5" y="37" width="8.5" height="3.6" rx="1.8" fill="#77767b"/>
+  <!-- Subtle mechanical keycap tactile homing bar -->
+  <rect x="53" y="86.2" width="22" height="2.4" rx="1.2" fill="#154d96" fill-opacity="0.3"/>
+  <rect x="53" y="85.2" width="22" height="2.4" rx="1.2" fill="#c0ddfb" fill-opacity="0.72"/>
 
-  <!-- Sleek Adwaita blue status LED bar centered on the charcoal bridge -->
-  <rect x="56" y="62.5" width="16" height="4" rx="2" fill="#1d1a26"/>
-  <rect x="57" y="63.3" width="14" height="2.4" rx="1.2" fill="url(#led-grad)"/>
+  <!-- 4. Centered ergonomic gamepad emblem -->
+  <g id="gamepad">
+    <!-- Subtle shadow behind bumpers -->
+    <rect x="40.5" y="32.2" width="14" height="5" rx="2.5" fill="#154d96" fill-opacity="0.32"/>
+    <rect x="73.5" y="32.2" width="14" height="5" rx="2.5" fill="#154d96" fill-opacity="0.32"/>
 
-  <!-- LEFT POD: Recessed circular well + sculpted charcoal D-pad -->
-  <circle cx="34" cy="51" r="14.5" fill="url(#well-grad)"/>
-  <!-- D-pad subtle bottom depth -->
-  <path d="M 30.5,41.6 C 30.5,40.2 31.6,39.1 33,39.1 L 35,39.1 C 36.4,39.1 37.5,40.2 37.5,41.6 L 37.5,48.6 L 44.5,48.6 C 45.9,48.6 47,49.7 47,51.1 L 47,53.1 C 47,54.5 45.9,55.6 44.5,55.6 L 37.5,55.6 L 37.5,62.6 C 37.5,64 36.4,65.1 35,65.1 L 33,65.1 C 31.6,65.1 30.5,64 30.5,62.6 L 30.5,55.6 L 23.5,55.6 C 22.1,55.6 21,54.5 21,53.1 L 21,51.1 C 21,49.7 22.1,48.6 23.5,48.6 L 30.5,48.6 Z" fill="#241f31" opacity="0.45"/>
-  <!-- D-pad top face -->
-  <path d="M 30.5,40.5 C 30.5,39.1 31.6,38 33,38 L 35,38 C 36.4,38 37.5,39.1 37.5,40.5 L 37.5,47.5 L 44.5,47.5 C 45.9,47.5 47,48.6 47,50 L 47,52 C 47,53.4 45.9,54.5 44.5,54.5 L 37.5,54.5 L 37.5,61.5 C 37.5,62.9 36.4,64 35,64 L 33,64 C 31.6,64 30.5,62.9 30.5,61.5 L 30.5,54.5 L 23.5,54.5 C 22.1,54.5 21,53.4 21,52 L 21,50 C 21,48.6 22.1,47.5 23.5,47.5 L 30.5,47.5 Z" fill="url(#control-grad)"/>
-  <!-- Subtle D-pad center concave dimple -->
-  <circle cx="34" cy="51" r="2.2" fill="#241f31" opacity="0.6"/>
+    <!-- Integrated shoulder bumpers aligned to control lobes -->
+    <rect x="40.5" y="31" width="14" height="5.5" rx="2.75" fill="url(#bumper-fill)"/>
+    <rect x="73.5" y="31" width="14" height="5.5" rx="2.75" fill="url(#bumper-fill)"/>
 
-  <!-- RIGHT POD: Recessed circular well + 4 sculpted face buttons -->
-  <circle cx="94" cy="51" r="14.5" fill="url(#well-grad)"/>
-  <!-- Top face button -->
-  <circle cx="94" cy="42.5" r="4.1" fill="#241f31" opacity="0.42"/>
-  <circle cx="94" cy="41.7" r="4.1" fill="url(#control-grad)"/>
-  <circle cx="94" cy="40.5" r="1.35" fill="#9a9996" opacity="0.5"/>
-  <!-- Right face button -->
-  <circle cx="102.5" cy="51.8" r="4.1" fill="#241f31" opacity="0.42"/>
-  <circle cx="102.5" cy="51" r="4.1" fill="url(#control-grad)"/>
-  <circle cx="102.5" cy="49.8" r="1.35" fill="#9a9996" opacity="0.5"/>
-  <!-- Bottom face button -->
-  <circle cx="94" cy="61.1" r="4.1" fill="#241f31" opacity="0.42"/>
-  <circle cx="94" cy="60.3" r="4.1" fill="url(#control-grad)"/>
-  <circle cx="94" cy="59.1" r="1.35" fill="#9a9996" opacity="0.5"/>
-  <!-- Left face button (subtle Adwaita blue highlight dot) -->
-  <circle cx="85.5" cy="51.8" r="4.1" fill="#241f31" opacity="0.42"/>
-  <circle cx="85.5" cy="51" r="4.1" fill="url(#control-grad)"/>
-  <circle cx="85.5" cy="49.8" r="1.35" fill="#62a0ea" opacity="0.9"/>
+    <!-- Soft embossed drop shadow on the keycap dish -->
+    <path d="M 48 37 H 80
+             C 89 37, 94.5 43, 96 52
+             C 97.5 61, 96.8 71.5, 92.2 76.5
+             C 88.6 80.2, 82.8 79.6, 79.2 74.5
+             C 76.2 70, 73.6 65.5, 69 65.5
+             H 59
+             C 54.4 65.5, 51.8 70, 48.8 74.5
+             C 45.2 79.6, 39.4 80.2, 35.8 76.5
+             C 31.2 71.5, 30.5 61, 32 52
+             C 33.5 43, 39 37, 48 37 Z"
+          fill="#14498f" fill-opacity="0.46"/>
 
-  <!-- ADWAITA BLUE KEYCAP BADGE (Lower-right corner: Gamepad -> Keyboard mapping) -->
-  <!-- Outer sculpted 3D keycap base/skirt -->
-  <rect x="73" y="72" width="46" height="46" rx="10.5" fill="url(#keycap-base)"/>
-  <!-- Subtle darker bottom lip for crisp tactile depth -->
-  <path d="M 73,105 L 73,107.5 C 73,113.3 77.7,118 83.5,118 L 108.5,118 C 114.3,118 119,113.3 119,107.5 L 119,105 C 119,110.5 114.3,115 108.5,115 L 83.5,115 C 77.7,115 73,110.5 73,105 Z" fill="#134585" opacity="0.55"/>
+    <!-- Main satin-white gamepad body -->
+    <path d="M 48 34.4 H 80
+             C 89 34.4, 94.5 40.4, 96 49.4
+             C 97.5 58.4, 96.8 68.9, 92.2 73.9
+             C 88.6 77.6, 82.8 77, 79.2 71.9
+             C 76.2 67.4, 73.6 62.9, 69 62.9
+             H 59
+             C 54.4 62.9, 51.8 67.4, 48.8 71.9
+             C 45.2 77, 39.4 77.6, 35.8 73.9
+             C 31.2 68.9, 30.5 58.4, 32 49.4
+             C 33.5 40.4, 39 34.4, 48 34.4 Z"
+          fill="url(#gamepad-fill)"/>
 
-  <!-- Raised keycap top surface (shifted upward for mechanical keycap slant) -->
-  <rect x="77.5" y="75.5" width="37" height="35" rx="7" fill="url(#keycap-top)"/>
-  <rect x="78.2" y="76.2" width="35.6" height="33.6" rx="6.3" fill="none" stroke="url(#keycap-rim)" stroke-width="1.4"/>
+    <!-- Crisp left D-pad cutout (centered at 47.5, 49) -->
+    <g fill="url(#cutout-fill)">
+      <rect x="39.5" y="46.25" width="16" height="5.5" rx="1.8"/>
+      <rect x="44.75" y="41" width="5.5" height="16" rx="1.8"/>
+    </g>
 
-  <!-- Crisp geometric vector 'W' glyph (pure path, zero font dependency) -->
-  <path d="M 85.4,86.2 L 89.9,100.8 L 96,90.4 L 102.1,100.8 L 106.6,86.2" fill="none" stroke="#1a5fb4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.42"/>
-  <path d="M 85.4,85 L 89.9,99.6 L 96,89.2 L 102.1,99.6 L 106.6,85" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Crisp right 4-dot face button cluster (centered at 80.5, 49) -->
+    <g fill="url(#cutout-fill)">
+      <circle cx="80.5" cy="42.7" r="2.95"/>
+      <circle cx="80.5" cy="55.3" r="2.95"/>
+      <circle cx="74.2" cy="49" r="2.95"/>
+      <circle cx="86.8" cy="49" r="2.95"/>
+    </g>
+  </g>
 </svg>

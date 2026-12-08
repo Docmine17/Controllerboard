@@ -156,6 +156,9 @@ set_listening(CbBindingDialog *self, bool listening)
   self->has_pending_modifier = false;
   update_capture_ui(self);
 
+  if (self->capture_card != NULL)
+    gtk_widget_set_focusable(self->capture_card, listening);
+
   if (listening && self->capture_card != NULL)
     gtk_widget_grab_focus(self->capture_card);
   else if (!listening && self->capture_button != NULL)
@@ -377,7 +380,7 @@ build_dialog_ui(CbBindingDialog *self)
   GtkWidget *card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
   gtk_widget_add_css_class(card, "card");
   gtk_widget_add_css_class(card, "capture-card");
-  gtk_widget_set_focusable(card, TRUE);
+  gtk_widget_set_focusable(card, FALSE);
   self->capture_card = card;
 
   GtkWidget *status_lbl = gtk_label_new(NULL);
@@ -410,59 +413,63 @@ build_dialog_ui(CbBindingDialog *self)
     { "LAlt",   KEY_LEFTALT },
   };
 
-  GtkWidget *quick_flow = gtk_flow_box_new();
-  gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(quick_flow), GTK_SELECTION_NONE);
-  gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(quick_flow), 6);
-  gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(quick_flow), 6);
-  gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(quick_flow), 4);
-  gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(quick_flow), 4);
-  gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(quick_flow), TRUE);
+  GtkWidget *quick_grid = gtk_grid_new();
+  gtk_grid_set_row_spacing(GTK_GRID(quick_grid), 6);
+  gtk_grid_set_column_spacing(GTK_GRID(quick_grid), 6);
+  gtk_grid_set_column_homogeneous(GTK_GRID(quick_grid), TRUE);
 
   for (size_t i = 0; i < G_N_ELEMENTS(QUICK_KEYS); i++) {
     GtkWidget *btn = gtk_button_new_with_label(QUICK_KEYS[i].label);
+    gtk_widget_set_hexpand(btn, TRUE);
     if (self->current_action.type == CB_ACTION_KEY &&
         self->current_action.data.keycode == QUICK_KEYS[i].code) {
       gtk_widget_add_css_class(btn, "suggested-action");
     }
     g_object_set_data(G_OBJECT(btn), "evdev-code", GUINT_TO_POINTER(QUICK_KEYS[i].code));
     g_signal_connect(btn, "clicked", G_CALLBACK(on_quick_key_clicked), self);
-    gtk_flow_box_append(GTK_FLOW_BOX(quick_flow), btn);
+    gtk_grid_attach(GTK_GRID(quick_grid), btn, (int)(i % 4), (int)(i / 4), 1, 1);
   }
-  gtk_box_append(GTK_BOX(content), quick_flow);
+  gtk_box_append(GTK_BOX(content), quick_grid);
 
-  /* Section 2: Mouse Buttons */
+  /* Section 2: Mouse Buttons (2 balanced rows in a 6-column GtkGrid: no wrapper focus stops) */
   gtk_box_append(GTK_BOX(content), make_section_heading("Mouse Button"));
 
   static const struct {
     const char *label;
     uint32_t code;
+    int col;
+    int row;
+    int width;
   } MOUSE_BTNS[] = {
-    { "Left (LMB)",    BTN_LEFT },
-    { "Right (RMB)",   BTN_RIGHT },
-    { "Middle (MMB)",  BTN_MIDDLE },
-    { "Back (MB4)",    BTN_SIDE },
-    { "Forward (MB5)", BTN_EXTRA },
+    { "Left (LMB)",    BTN_LEFT,   0, 0, 3 },
+    { "Right (RMB)",   BTN_RIGHT,  3, 0, 3 },
+    { "Middle (MMB)",  BTN_MIDDLE, 0, 1, 2 },
+    { "Back (MB4)",    BTN_SIDE,   2, 1, 2 },
+    { "Forward (MB5)", BTN_EXTRA,  4, 1, 2 },
   };
 
-  GtkWidget *mouse_flow = gtk_flow_box_new();
-  gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(mouse_flow), GTK_SELECTION_NONE);
-  gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(mouse_flow), 6);
-  gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(mouse_flow), 6);
-  gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(mouse_flow), 2);
-  gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(mouse_flow), 3);
-  gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(mouse_flow), TRUE);
+  GtkWidget *mouse_grid = gtk_grid_new();
+  gtk_grid_set_row_spacing(GTK_GRID(mouse_grid), 6);
+  gtk_grid_set_column_spacing(GTK_GRID(mouse_grid), 6);
+  gtk_grid_set_column_homogeneous(GTK_GRID(mouse_grid), TRUE);
 
   for (size_t i = 0; i < G_N_ELEMENTS(MOUSE_BTNS); i++) {
     GtkWidget *btn = gtk_button_new_with_label(MOUSE_BTNS[i].label);
+    gtk_widget_set_hexpand(btn, TRUE);
     if (self->current_action.type == CB_ACTION_MOUSE_BUTTON &&
         self->current_action.data.mouse_button == MOUSE_BTNS[i].code) {
       gtk_widget_add_css_class(btn, "suggested-action");
     }
     g_object_set_data(G_OBJECT(btn), "mouse-btn", GUINT_TO_POINTER(MOUSE_BTNS[i].code));
     g_signal_connect(btn, "clicked", G_CALLBACK(on_mouse_button_clicked), self);
-    gtk_flow_box_append(GTK_FLOW_BOX(mouse_flow), btn);
+    gtk_grid_attach(GTK_GRID(mouse_grid),
+                    btn,
+                    MOUSE_BTNS[i].col,
+                    MOUSE_BTNS[i].row,
+                    MOUSE_BTNS[i].width,
+                    1);
   }
-  gtk_box_append(GTK_BOX(content), mouse_flow);
+  gtk_box_append(GTK_BOX(content), mouse_grid);
 
   /* Section 3: Mouse Scroll (mapped like regular buttons) */
   gtk_box_append(GTK_BOX(content), make_section_heading("Mouse Scroll"));

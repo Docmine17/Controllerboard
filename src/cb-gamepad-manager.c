@@ -99,8 +99,6 @@ detect_layout(SDL_Gamepad *gp)
       return CB_LAYOUT_PLAYSTATION;
     case SDL_GAMEPAD_BUTTON_LABEL_B:
       return CB_LAYOUT_NINTENDO;
-    case SDL_GAMEPAD_BUTTON_LABEL_A:
-      return CB_LAYOUT_XBOX;
     default:
       return CB_LAYOUT_UNKNOWN;
   }

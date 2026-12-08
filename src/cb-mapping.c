@@ -283,49 +283,55 @@ cb_input_id_get_display_name(CbControllerLayout layout, CbInputId input)
 {
   switch (input) {
     case CB_INPUT_SOUTH:
+      if (layout == CB_LAYOUT_XBOX)        return "A";
       if (layout == CB_LAYOUT_PLAYSTATION) return "Cross";
       if (layout == CB_LAYOUT_NINTENDO)    return "B";
-      return "A";
+      return "South";
     case CB_INPUT_EAST:
+      if (layout == CB_LAYOUT_XBOX)        return "B";
       if (layout == CB_LAYOUT_PLAYSTATION) return "Circle";
       if (layout == CB_LAYOUT_NINTENDO)    return "A";
-      return "B";
+      return "East";
     case CB_INPUT_WEST:
+      if (layout == CB_LAYOUT_XBOX)        return "X";
       if (layout == CB_LAYOUT_PLAYSTATION) return "Square";
       if (layout == CB_LAYOUT_NINTENDO)    return "Y";
-      return "X";
+      return "West";
     case CB_INPUT_NORTH:
+      if (layout == CB_LAYOUT_XBOX)        return "Y";
       if (layout == CB_LAYOUT_PLAYSTATION) return "Triangle";
       if (layout == CB_LAYOUT_NINTENDO)    return "X";
-      return "Y";
+      return "North";
     case CB_INPUT_BACK:
+      if (layout == CB_LAYOUT_XBOX)        return "View";
       if (layout == CB_LAYOUT_PLAYSTATION) return "Create";
       if (layout == CB_LAYOUT_NINTENDO)    return "Minus";
-      return "View";
+      return "Back";
     case CB_INPUT_GUIDE:
       if (layout == CB_LAYOUT_PLAYSTATION) return "PS";
       if (layout == CB_LAYOUT_NINTENDO)    return "Home";
       return "Guide";
     case CB_INPUT_START:
+      if (layout == CB_LAYOUT_XBOX)        return "Menu";
       if (layout == CB_LAYOUT_PLAYSTATION) return "Options";
       if (layout == CB_LAYOUT_NINTENDO)    return "Plus";
-      return "Menu";
+      return "Start";
     case CB_INPUT_L1:
-      if (layout == CB_LAYOUT_PLAYSTATION) return "L1";
+      if (layout == CB_LAYOUT_XBOX)        return "LB";
       if (layout == CB_LAYOUT_NINTENDO)    return "L";
-      return "LB";
+      return "L1";
     case CB_INPUT_R1:
-      if (layout == CB_LAYOUT_PLAYSTATION) return "R1";
+      if (layout == CB_LAYOUT_XBOX)        return "RB";
       if (layout == CB_LAYOUT_NINTENDO)    return "R";
-      return "RB";
+      return "R1";
     case CB_INPUT_L2:
-      if (layout == CB_LAYOUT_PLAYSTATION) return "L2";
+      if (layout == CB_LAYOUT_XBOX)        return "LT";
       if (layout == CB_LAYOUT_NINTENDO)    return "ZL";
-      return "LT";
+      return "L2";
     case CB_INPUT_R2:
-      if (layout == CB_LAYOUT_PLAYSTATION) return "R2";
+      if (layout == CB_LAYOUT_XBOX)        return "RT";
       if (layout == CB_LAYOUT_NINTENDO)    return "ZR";
-      return "RT";
+      return "R2";
     case CB_INPUT_L3:           return "Left Stick Click (L3)";
     case CB_INPUT_R3:           return "Right Stick Click (R3)";
     case CB_INPUT_DPAD_UP:      return "D-Pad Up";

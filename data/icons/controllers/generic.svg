@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400">
+  <style>
+    .cb-body { fill: rgba(36, 36, 44, 0.05); stroke: rgba(36, 36, 44, 0.32); stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-body-detail { fill: none; stroke: rgba(36, 36, 44, 0.22); stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-bumper { fill: rgba(36, 36, 44, 0.085); stroke: rgba(36, 36, 44, 0.30); stroke-width: 2.0px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-button { fill: rgba(36, 36, 44, 0.105); stroke: rgba(36, 36, 44, 0.34); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-stick-well { fill: rgba(36, 36, 44, 0.085); stroke: rgba(36, 36, 44, 0.27); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-stick-cap { fill: rgba(36, 36, 44, 0.14); stroke: rgba(36, 36, 44, 0.38); stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-glyph { fill: none; stroke: rgba(36, 36, 44, 0.58); stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round; }
+    .cb-glyph-fill { fill: rgba(36, 36, 44, 0.48); stroke: none; }
+  </style>
+  <!-- Triggers (L2 / R2) -->
+  <path id="btn-l2" class="cb-bumper" d="M 135,82 C 136,72 141,67 150,67 L 175,67 C 184,67 189,72 190,82 Z"/>
+  <path id="btn-r2" class="cb-bumper" d="M 465,82 C 464,72 459,67 450,67 L 425,67 C 416,67 411,72 410,82 Z"/>
+
+  <!-- Bumpers (L1 / R1) -->
+  <path id="btn-l1" class="cb-bumper" d="M 122,113.35 L 128,89 C 129.5,83.5 133.5,82 139,82 L 186,82 C 191.5,82 195.5,83.5 197,89 L 202,114 L 195.15,114 A 74,74 0 0 0 122,113.35 Z"/>
+  <path id="btn-r1" class="cb-bumper" d="M 478,113.35 L 472,89 C 470.5,83.5 466.5,82 461,82 L 414,82 C 408.5,82 404.5,83.5 403,89 L 398,114 L 404.85,114 A 74,74 0 0 1 478,113.35 Z"/>
+
+  <!-- Main Generic PS2-Style Body Silhouette -->
+  <path class="cb-body" d="M 300,116.5 Q 304,116.5 308,114 L 401,114 Q 404,114 406.5,113 A 74,74 0 0 1 516,178 C 519,218 527,264 527,298 C 527,328 509,352 480,352 C 460,352 446,341 434,319 L 413,282 Q 411.8,280.2 411.4,279.78 A 50,50 0 0 1 324.98,266 L 275.02,266 A 50,50 0 0 1 188.6,279.78 Q 188.2,280.2 187,282 L 166,319 C 154,341 140,352 120,352 C 91,352 73,328 73,298 C 73,264 81,218 84,178 A 74,74 0 0 1 193.5,113 Q 196,114 199,114 L 292,114 Q 296,116.5 300,116.5 Z"/>
+
+  <!-- Subtle Pod Recess Rings, Cross Recesses, Analog Bezel & LED -->
+  <path class="cb-body-detail" d="M 188.27,238.89 A 68,68 0 1 1 218.46,209.13"/>
+  <path class="cb-body-detail" d="M 411.73,238.89 A 68,68 0 1 0 381.54,209.13"/>
+  <path class="cb-body-detail" d="M 144,123 L 172,123 Q 177,123 177,128 L 177,156 Q 177,159 180,159 L 208,159 Q 213,159 213,164 L 213,192 Q 213,197 208,197 L 180,197 Q 177,197 177,200 L 177,228 Q 177,233 172,233 L 144,233 Q 139,233 139,228 L 139,200 Q 139,197 136,197 L 108,197 Q 103,197 103,192 L 103,164 Q 103,159 108,159 L 136,159 Q 139,159 139,156 L 139,128 Q 139,123 144,123 Z"/>
+  <path class="cb-body-detail" d="M 428,123 L 456,123 Q 461,123 461,128 L 461,156 Q 461,159 464,159 L 492,159 Q 497,159 497,164 L 497,192 Q 497,197 492,197 L 464,197 Q 461,197 461,200 L 461,228 Q 461,233 456,233 L 428,233 Q 423,233 423,228 L 423,200 Q 423,197 420,197 L 392,197 Q 387,197 387,192 L 387,164 Q 387,159 392,159 L 420,159 Q 423,159 423,156 L 423,128 Q 423,123 428,123 Z"/>
+  <rect class="cb-body-detail" x="285" y="211" width="30" height="16" rx="3" ry="3"/>
+  <rect class="cb-body-detail" x="289" y="214" width="22" height="10" rx="2.5" ry="2.5"/>
+  <rect class="cb-body-detail" x="292" y="240" width="16" height="4" rx="2" ry="2"/>
+
+  <!-- Analog Stick Wells -->
+  <circle id="stick-left" class="cb-stick-well" cx="228" cy="249" r="40"/>
+  <circle id="stick-right" class="cb-stick-well" cx="372" cy="249" r="40"/>
+
+  <!-- Analog Stick Caps & Inner Detail Rings -->
+  <circle id="btn-l3" class="cb-stick-cap" cx="228" cy="249" r="27"/>
+  <circle class="cb-body-detail" cx="228" cy="249" r="20"/>
+  <circle id="btn-r3" class="cb-stick-cap" cx="372" cy="249" r="27"/>
+  <circle class="cb-body-detail" cx="372" cy="249" r="20"/>
+
+  <!-- D-Pad (4 Distinct Pointed Directional Buttons) -->
+  <path id="btn-dpad-up" class="cb-button" d="M 149,138 L 167,138 Q 172,138 172,143 L 172,157 Q 172,160 169.5,162 L 160.2,169.2 Q 158,171 155.8,169.2 L 146.5,162 Q 144,160 144,157 L 144,143 Q 144,138 149,138 Z"/>
+  <path id="btn-dpad-down" class="cb-button" d="M 149,218 L 167,218 Q 172,218 172,213 L 172,199 Q 172,196 169.5,194 L 160.2,186.8 Q 158,185 155.8,186.8 L 146.5,194 Q 144,196 144,199 L 144,213 Q 144,218 149,218 Z"/>
+  <path id="btn-dpad-left" class="cb-button" d="M 118,169 L 118,187 Q 118,192 123,192 L 137,192 Q 140,192 142,189.5 L 149.2,180.2 Q 151,178 149.2,175.8 L 142,166.5 Q 140,164 137,164 L 123,164 Q 118,164 118,169 Z"/>
+  <path id="btn-dpad-right" class="cb-button" d="M 198,169 L 198,187 Q 198,192 193,192 L 179,192 Q 176,192 174,189.5 L 166.8,180.2 Q 165,178 166.8,175.8 L 174,166.5 Q 176,164 179,164 L 193,164 Q 198,164 198,169 Z"/>
+
+  <!-- Center Buttons (Select / Start; hardware Analog mode switch above is decorative) -->
+  <rect id="btn-back" class="cb-button" x="245" y="170" width="23" height="12" rx="2.5" ry="2.5"/>
+  <path id="btn-start" class="cb-button" d="M 332,171.2 Q 332,168.8 334.4,169.6 L 354.6,174.8 Q 357,176 354.6,177.2 L 334.4,182.4 Q 332,183.2 332,180.8 Z"/>
+
+  <!-- Face Buttons (Blank Generic Surfaces inside Cross Recess) -->
+  <circle id="btn-north" class="cb-button" cx="442" cy="141" r="15.5"/>
+  <circle id="btn-south" class="cb-button" cx="442" cy="215" r="15.5"/>
+  <circle id="btn-west" class="cb-button" cx="405" cy="178" r="15.5"/>
+  <circle id="btn-east" class="cb-button" cx="479" cy="178" r="15.5"/>
+
+  <!-- D-Pad Outer Recess Directional Chevrons -->
+  <path class="cb-glyph" d="M 153,133 L 158,128 L 163,133"/>
+  <path class="cb-glyph" d="M 153,223 L 158,228 L 163,223"/>
+  <path class="cb-glyph" d="M 113,173 L 108,178 L 113,183"/>
+  <path class="cb-glyph" d="M 203,173 L 208,178 L 203,183"/>
+</svg>

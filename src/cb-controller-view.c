@@ -390,15 +390,23 @@ rebuild_layout(CbControllerView *self, int width, int height)
   self->svg_w = CB_SVG_VIEWBOX_W * scale;
   self->svg_h = CB_SVG_VIEWBOX_H * scale;
 
-  /* Top rail: Back, Guide, Start centered above the controller */
-  const CbInputId top_inputs[3] = { CB_INPUT_BACK, CB_INPUT_GUIDE, CB_INPUT_START };
+  /* Top rail: Back, (optional Guide), Start centered above the controller */
+  const CbInputId top_candidates[3] = { CB_INPUT_BACK, CB_INPUT_GUIDE, CB_INPUT_START };
+  CbInputId top_inputs[3];
+  int top_count = 0;
+  for (int i = 0; i < 3; i++) {
+    CbSvgElementId el = svg_element_for_input(top_candidates[i]);
+    if (el < CB_SVG_EL_COUNT && self->geom.rects[el].valid)
+      top_inputs[top_count++] = top_candidates[i];
+  }
+
   double top_pill_w = CLAMP(pill_w * 0.92, 66.0, 96.0);
   double top_pill_h = CLAMP(top_rail_h - 12.0, 20.0, 26.0);
   double top_gap = CLAMP(content_w * 0.06, 10.0, 24.0);
-  double top_total_w = 3.0 * top_pill_w + 2.0 * top_gap;
+  double top_total_w = top_count * top_pill_w + (top_count > 1 ? (top_count - 1) * top_gap : 0.0);
   double top_start_x = (W - top_total_w) * 0.5;
 
-  for (int i = 0; i < 3 && self->callout_count < CB_MAX_CALLOUTS; i++) {
+  for (int i = 0; i < top_count && self->callout_count < CB_MAX_CALLOUTS; i++) {
     CalloutItem *item = &self->callouts[self->callout_count++];
     memset(item, 0, sizeof(*item));
     item->is_stick_mouse = false;
@@ -413,17 +421,20 @@ rebuild_layout(CbControllerView *self, int width, int height)
     item->elbow_y = item->pill_y + item->pill_h + 7.0;
   }
 
-  /* Left rail: ordered per controller layout so leader lines do not cross */
+  /* Left rail: ordered per SVG geometry so leader lines do not cross */
   RailSpec left_specs[16];
   size_t left_n = 0;
-  bool ps_layout = (self->layout == CB_LAYOUT_PLAYSTATION);
+  bool dpad_above_stick =
+    (self->geom.rects[CB_SVG_EL_DPAD_UP].valid && self->geom.rects[CB_SVG_EL_STICK_LEFT].valid)
+      ? (self->geom.rects[CB_SVG_EL_DPAD_UP].y < self->geom.rects[CB_SVG_EL_STICK_LEFT].y)
+      : (self->layout == CB_LAYOUT_PLAYSTATION || self->layout == CB_LAYOUT_UNKNOWN);
   bool lstick_mouse = is_stick_mouse_mode(self, CB_STICK_LEFT);
 
   left_specs[left_n++] = (RailSpec){ .input_id = CB_INPUT_L2 };
   left_specs[left_n++] = (RailSpec){ .input_id = CB_INPUT_L1 };
 
-  if (ps_layout) {
-    /* PlayStation: D-Pad is above Left Stick */
+  if (dpad_above_stick) {
+    /* Symmetrical layouts (PlayStation / Generic): D-Pad is above Left Stick */
     left_specs[left_n++] = (RailSpec){ .input_id = CB_INPUT_DPAD_UP,    .prefix_tag = "↑", .group_break_before = true };
     left_specs[left_n++] = (RailSpec){ .input_id = CB_INPUT_DPAD_LEFT,  .prefix_tag = "←" };
     left_specs[left_n++] = (RailSpec){ .input_id = CB_INPUT_DPAD_RIGHT, .prefix_tag = "→" };
@@ -1247,7 +1258,7 @@ cb_controller_view_init(CbControllerView *self)
                                          self);
 
   update_theme_colors(self);
-  self->layout = CB_LAYOUT_XBOX;
+  self->layout = CB_LAYOUT_UNKNOWN;
   load_layout_bytes(self);
 }
 
@@ -1262,11 +1273,10 @@ cb_controller_view_set_layout(CbControllerView *self, CbControllerLayout layout)
 {
   g_return_if_fail(CB_IS_CONTROLLER_VIEW(self));
 
-  CbControllerLayout effective = (layout == CB_LAYOUT_UNKNOWN) ? CB_LAYOUT_XBOX : layout;
-  if (self->layout == effective && self->svg_handle != NULL)
+  if (self->layout == layout && self->svg_handle != NULL)
     return;
 
-  self->layout = effective;
+  self->layout = layout;
   load_layout_bytes(self);
   rebuild_layout(self,
                  gtk_widget_get_width(GTK_WIDGET(self)),

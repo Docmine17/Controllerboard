@@ -42,9 +42,10 @@ cb_svg_resource_path_for_layout(CbControllerLayout layout)
     case CB_LAYOUT_NINTENDO:
       return CB_RESOURCE_PATH "/icons/controllers/nintendo.svg";
     case CB_LAYOUT_XBOX:
+      return CB_RESOURCE_PATH "/icons/controllers/xbox.svg";
     case CB_LAYOUT_UNKNOWN:
     default:
-      return CB_RESOURCE_PATH "/icons/controllers/xbox.svg";
+      return CB_RESOURCE_PATH "/icons/controllers/generic.svg";
   }
 }
 
@@ -191,6 +192,10 @@ cb_svg_extract_geometry(RsvgHandle *handle,
   };
 
   for (int i = 0; i < CB_SVG_EL_COUNT; i++) {
+    /* Guide button is optional (generic/D-Input controllers often lack it) */
+    if (i == CB_SVG_EL_GUIDE && !rsvg_handle_has_sub(handle, SVG_LAYER_IDS[i]))
+      continue;
+
     RsvgRectangle logical = {0};
     if (!rsvg_handle_get_geometry_for_layer(handle,
                                             SVG_LAYER_IDS[i],
