@@ -4,67 +4,126 @@
 #include <math.h>
 #include <string.h>
 
-#define CB_MAX_TICK_DT_SEC 0.05
-#define CB_TIMER_EPSILON   1e-9
+#define CB_MAX_TICK_DT_SEC         0.05
+#define CB_TIMER_EPSILON           1e-9
+#define CB_MACRO_MAX_INSTANT_STEPS 64
 
-static int
-count_held_key(const CbTranslator *self, uint32_t keycode)
+static void
+emit_output(const CbTranslator *self, bool is_mouse, uint32_t code, bool pressed)
 {
-  int count = 0;
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
-    if (self->held_actions[i].type == CB_ACTION_KEY &&
-        self->held_actions[i].data.keycode == keycode) {
-      count++;
-    }
+  if (is_mouse) {
+    if (self->sink.send_mouse_button != NULL)
+      self->sink.send_mouse_button(self->sink_user_data, code, pressed);
+  } else {
+    if (self->sink.send_key != NULL)
+      self->sink.send_key(self->sink_user_data, code, pressed);
   }
-  return count;
 }
 
 static int
-count_held_mouse_button(const CbTranslator *self, uint32_t button)
+find_slot_output(const CbTranslator *self, CbInputId slot, bool is_mouse, uint32_t code)
 {
-  int count = 0;
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
-    if (self->held_actions[i].type == CB_ACTION_MOUSE_BUTTON &&
-        self->held_actions[i].data.mouse_button == button) {
-      count++;
-    }
+  uint8_t count = self->slot_output_count[slot];
+  for (uint8_t i = 0; i < count; i++) {
+    const CbSlotOutput *out = &self->slot_outputs[slot][i];
+    if (out->is_mouse == is_mouse && out->code == code)
+      return (int)i;
   }
-  return count;
+  return -1;
+}
+
+static int
+count_slots_holding_output(const CbTranslator *self, bool is_mouse, uint32_t code)
+{
+  int total = 0;
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    if (find_slot_output(self, (CbInputId)i, is_mouse, code) >= 0)
+      total++;
+  }
+  return total;
+}
+
+static void
+slot_press_output(CbTranslator *self, CbInputId slot, bool is_mouse, uint32_t code)
+{
+  /* Deduplicate within slot so repeated KEY_DOWN in a macro is idempotent */
+  if (find_slot_output(self, slot, is_mouse, code) >= 0)
+    return;
+
+  /* Never emit an untracked press if stack is full */
+  if (self->slot_output_count[slot] >= CB_SLOT_MAX_HELD)
+    return;
+
+  bool was_up = (count_slots_holding_output(self, is_mouse, code) == 0);
+  uint8_t idx = self->slot_output_count[slot]++;
+  self->slot_outputs[slot][idx].code = code;
+  self->slot_outputs[slot][idx].is_mouse = is_mouse;
+
+  if (was_up)
+    emit_output(self, is_mouse, code, true);
+}
+
+static void
+slot_release_output(CbTranslator *self, CbInputId slot, bool is_mouse, uint32_t code)
+{
+  /* Ignore stray KEY_UP / MOUSE_UP for outputs not held by this slot */
+  int idx = find_slot_output(self, slot, is_mouse, code);
+  if (idx < 0)
+    return;
+
+  uint8_t last = --self->slot_output_count[slot];
+  for (uint8_t i = (uint8_t)idx; i < last; i++)
+    self->slot_outputs[slot][i] = self->slot_outputs[slot][i + 1];
+
+  if (count_slots_holding_output(self, is_mouse, code) == 0)
+    emit_output(self, is_mouse, code, false);
+}
+
+static void
+slot_release_all_outputs(CbTranslator *self, CbInputId slot)
+{
+  /* True cross-device LIFO release (e.g. LShift+LMB releases LMB before LShift) */
+  while (self->slot_output_count[slot] > 0) {
+    uint8_t idx = --self->slot_output_count[slot];
+    CbSlotOutput out = self->slot_outputs[slot][idx];
+    if (count_slots_holding_output(self, out.is_mouse, out.code) == 0)
+      emit_output(self, out.is_mouse, out.code, false);
+  }
+}
+
+static void
+clear_hold_wait(CbTranslator *self, CbInputId input)
+{
+  self->hold_wait_active[input] = false;
+  self->hold_wait_rem[input] = 0.0;
+  self->pending_press[input] = cb_action_none();
+  self->pending_hold[input] = cb_action_none();
+}
+
+static void
+clear_macro_state(CbTranslator *self, CbInputId input)
+{
+  self->macro_running[input] = false;
+  self->macro_loop[input] = false;
+  self->macro_step_idx[input] = 0;
+  self->macro_wait_rem[input] = 0.0;
+  self->macro_cycle_elapsed[input] = 0.0;
+  self->macro_tap_releasing[input] = false;
+  self->macro_tap_is_mouse[input] = false;
+  self->macro_tap_code[input] = 0;
 }
 
 static void
 release_slot(CbTranslator *self, CbInputId input)
 {
-  CbAction prev_act = self->held_actions[input];
   self->held_actions[input] = cb_action_none();
   self->latched[input] = false;
   self->scroll_delay_rem[input] = 0.0;
   self->scroll_accum[input] = 0.0;
   self->pulse_remaining[input] = 0.0;
-
-  switch (prev_act.type) {
-    case CB_ACTION_KEY:
-      if (count_held_key(self, prev_act.data.keycode) == 0 &&
-          self->sink.send_key != NULL) {
-        self->sink.send_key(self->sink_user_data, prev_act.data.keycode, false);
-      }
-      break;
-
-    case CB_ACTION_MOUSE_BUTTON:
-      if (count_held_mouse_button(self, prev_act.data.mouse_button) == 0 &&
-          self->sink.send_mouse_button != NULL) {
-        self->sink.send_mouse_button(self->sink_user_data,
-                                     prev_act.data.mouse_button,
-                                     false);
-      }
-      break;
-
-    case CB_ACTION_SCROLL:
-    case CB_ACTION_NONE:
-    default:
-      break;
-  }
+  clear_hold_wait(self, input);
+  clear_macro_state(self, input);
+  slot_release_all_outputs(self, input);
 }
 
 static double
@@ -79,51 +138,208 @@ sanitized_scroll_delay_sec(const CbMappingConfig *mapping)
 }
 
 static void
+advance_macro_slot(CbTranslator *self, CbInputId input, double dt)
+{
+  if (!self->macro_running[input] ||
+      self->held_actions[input].type != CB_ACTION_MACRO) {
+    return;
+  }
+
+  const CbMacroData *macro = &self->held_actions[input].data.macro;
+  if (macro->count == 0 || macro->count > CB_MACRO_MAX_STEPS) {
+    release_slot(self, input);
+    return;
+  }
+
+  double rem_dt = dt;
+  int instant_steps = 0;
+
+  while (self->macro_running[input]) {
+    if (self->macro_wait_rem[input] > 0.0) {
+      bool in_cooldown = (self->macro_step_idx[input] == 0 &&
+                          !self->macro_tap_releasing[input]);
+      if (rem_dt + CB_TIMER_EPSILON < self->macro_wait_rem[input]) {
+        self->macro_wait_rem[input] -= rem_dt;
+        if (!in_cooldown)
+          self->macro_cycle_elapsed[input] += rem_dt;
+        return;
+      }
+      double consumed = self->macro_wait_rem[input];
+      rem_dt = fmax(0.0, rem_dt - consumed);
+      if (!in_cooldown)
+        self->macro_cycle_elapsed[input] += consumed;
+      self->macro_wait_rem[input] = 0.0;
+    }
+
+    if (self->macro_tap_releasing[input]) {
+      slot_release_output(self,
+                          input,
+                          self->macro_tap_is_mouse[input],
+                          self->macro_tap_code[input]);
+      self->macro_tap_releasing[input] = false;
+      self->macro_step_idx[input]++;
+    }
+
+    if (self->macro_step_idx[input] >= macro->count) {
+      /* Clean cycle boundary: release any KEY_DOWN/MOUSE_DOWN left open */
+      slot_release_all_outputs(self, input);
+
+      if (!self->macro_loop[input]) {
+        release_slot(self, input);
+        return;
+      }
+
+      double elapsed = self->macro_cycle_elapsed[input];
+      self->macro_step_idx[input] = 0;
+      self->macro_cycle_elapsed[input] = 0.0;
+
+      /* Prevent 0 ms looping macro floods on press or within a single tick */
+      if (elapsed + CB_TIMER_EPSILON < CB_TAP_PULSE_SEC) {
+        self->macro_wait_rem[input] = CB_TAP_PULSE_SEC - elapsed;
+        return;
+      }
+
+      if (++instant_steps >= CB_MACRO_MAX_INSTANT_STEPS)
+        return;
+      continue;
+    }
+
+    if (instant_steps >= CB_MACRO_MAX_INSTANT_STEPS)
+      return;
+
+    const CbMacroStep *step = &macro->steps[self->macro_step_idx[input]];
+    switch ((CbMacroStepType)step->type) {
+      case CB_MACRO_STEP_KEY_DOWN:
+        slot_press_output(self, input, false, step->code);
+        self->macro_step_idx[input]++;
+        instant_steps++;
+        break;
+
+      case CB_MACRO_STEP_KEY_UP:
+        slot_release_output(self, input, false, step->code);
+        self->macro_step_idx[input]++;
+        instant_steps++;
+        break;
+
+      case CB_MACRO_STEP_MOUSE_DOWN:
+        slot_press_output(self, input, true, step->code);
+        self->macro_step_idx[input]++;
+        instant_steps++;
+        break;
+
+      case CB_MACRO_STEP_MOUSE_UP:
+        slot_release_output(self, input, true, step->code);
+        self->macro_step_idx[input]++;
+        instant_steps++;
+        break;
+
+      case CB_MACRO_STEP_SCROLL:
+        if (self->sink.send_scroll != NULL)
+          self->sink.send_scroll(self->sink_user_data, (CbScrollDir)step->scroll_dir, 1);
+        self->macro_step_idx[input]++;
+        instant_steps++;
+        break;
+
+      case CB_MACRO_STEP_KEY_TAP:
+        slot_press_output(self, input, false, step->code);
+        self->macro_tap_releasing[input] = true;
+        self->macro_tap_is_mouse[input] = false;
+        self->macro_tap_code[input] = step->code;
+        self->macro_wait_rem[input] = CB_TAP_PULSE_SEC;
+        if (rem_dt <= CB_TIMER_EPSILON)
+          return;
+        break;
+
+      case CB_MACRO_STEP_MOUSE_TAP:
+        slot_press_output(self, input, true, step->code);
+        self->macro_tap_releasing[input] = true;
+        self->macro_tap_is_mouse[input] = true;
+        self->macro_tap_code[input] = step->code;
+        self->macro_wait_rem[input] = CB_TAP_PULSE_SEC;
+        if (rem_dt <= CB_TIMER_EPSILON)
+          return;
+        break;
+
+      case CB_MACRO_STEP_DELAY:
+        self->macro_wait_rem[input] = (double)step->delay_ms / 1000.0;
+        self->macro_step_idx[input]++;
+        if (rem_dt <= CB_TIMER_EPSILON)
+          return;
+        break;
+
+      default:
+        self->macro_step_idx[input]++;
+        instant_steps++;
+        break;
+    }
+  }
+}
+
+static void
 press_slot(CbTranslator *self,
            CbInputId input,
            const CbAction *action,
-           const CbMappingConfig *mapping)
+           const CbMappingConfig *mapping,
+           bool triggered_on_release)
 {
   if (action == NULL || action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
     return;
 
-  bool single_tap = (action->mode == CB_ACTION_MODE_SINGLE_TAP);
   bool toggle = (action->mode == CB_ACTION_MODE_TOGGLE);
+  bool single_tap = (action->mode == CB_ACTION_MODE_SINGLE_TAP);
+  bool oneshot = single_tap || (triggered_on_release && !toggle);
 
   switch (action->type) {
-    case CB_ACTION_KEY: {
-      bool was_up = (count_held_key(self, action->data.keycode) == 0);
+    case CB_ACTION_KEY:
       self->held_actions[input] = *action;
       self->latched[input] = toggle;
-      self->pulse_remaining[input] = single_tap ? CB_TAP_PULSE_SEC : 0.0;
-      if (was_up && self->sink.send_key != NULL)
-        self->sink.send_key(self->sink_user_data, action->data.keycode, true);
+      self->pulse_remaining[input] = oneshot ? CB_TAP_PULSE_SEC : 0.0;
+      slot_press_output(self, input, false, action->data.keycode);
       break;
-    }
 
-    case CB_ACTION_MOUSE_BUTTON: {
-      bool was_up = (count_held_mouse_button(self, action->data.mouse_button) == 0);
+    case CB_ACTION_MOUSE_BUTTON:
       self->held_actions[input] = *action;
       self->latched[input] = toggle;
-      self->pulse_remaining[input] = single_tap ? CB_TAP_PULSE_SEC : 0.0;
-      if (was_up && self->sink.send_mouse_button != NULL) {
-        self->sink.send_mouse_button(self->sink_user_data,
-                                     action->data.mouse_button,
-                                     true);
+      self->pulse_remaining[input] = oneshot ? CB_TAP_PULSE_SEC : 0.0;
+      slot_press_output(self, input, true, action->data.mouse_button);
+      break;
+
+    case CB_ACTION_COMBO:
+      self->held_actions[input] = *action;
+      self->latched[input] = toggle;
+      self->pulse_remaining[input] = oneshot ? CB_TAP_PULSE_SEC : 0.0;
+      for (uint8_t i = 0; i < action->data.combo.count; i++) {
+        const CbComboItem *it = &action->data.combo.items[i];
+        slot_press_output(self,
+                          input,
+                          it->kind == CB_COMBO_ITEM_MOUSE_BUTTON,
+                          it->code);
       }
       break;
-    }
 
     case CB_ACTION_SCROLL:
-      self->held_actions[input] = *action;
-      self->latched[input] = toggle;
-      self->scroll_delay_rem[input] = single_tap
-                                        ? 0.0
-                                        : sanitized_scroll_delay_sec(mapping);
-      self->scroll_accum[input] = 0.0;
-      self->pulse_remaining[input] = 0.0;
       if (self->sink.send_scroll != NULL)
         self->sink.send_scroll(self->sink_user_data, action->data.scroll_dir, 1);
+
+      /* One-shot scroll (Single Tap, or Default fired on release after hold_wait)
+       * emits its single step immediately and does not stay held. */
+      if (!oneshot) {
+        self->held_actions[input] = *action;
+        self->latched[input] = toggle;
+        self->scroll_delay_rem[input] = sanitized_scroll_delay_sec(mapping);
+        self->scroll_accum[input] = 0.0;
+        self->pulse_remaining[input] = 0.0;
+      }
+      break;
+
+    case CB_ACTION_MACRO:
+      self->held_actions[input] = *action;
+      self->latched[input] = toggle;
+      self->pulse_remaining[input] = 0.0;
+      clear_macro_state(self, input);
+      self->macro_running[input] = true;
+      self->macro_loop[input] = !oneshot;
+      advance_macro_slot(self, input, 0.0);
       break;
 
     case CB_ACTION_NONE:
@@ -159,29 +375,68 @@ cb_translator_update(CbTranslator *self,
   }
 
   for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    CbInputId id = (CbInputId)i;
+
+    /* If an input became inactive (e.g. stick switched to Mouse mode), cancel
+     * any pending hold_wait and release held/latched outputs without firing Press. */
+    if (!cb_mapping_config_is_input_active(mapping, id)) {
+      if (self->hold_wait_active[i] ||
+          self->held_actions[i].type != CB_ACTION_NONE ||
+          self->latched[i] ||
+          self->macro_running[i] ||
+          self->slot_output_count[i] > 0) {
+        release_slot(self, id);
+      }
+      self->prev_active[i] = false;
+      continue;
+    }
+
     bool was_active = self->prev_active[i];
     bool is_active = state->active[i];
 
     if (was_active && !is_active) {
-      /* Latched Toggle actions stay active until the next press;
-       * Single Tap pulses run to completion (25 ms) without premature cut. */
-      if (!self->latched[i] &&
-          self->pulse_remaining[i] <= 0.0 &&
-          self->held_actions[i].type != CB_ACTION_NONE) {
-        release_slot(self, (CbInputId)i);
+      if (self->hold_wait_active[i]) {
+        /* Released before hold delay expired -> execute snapshotted Press action */
+        CbAction press_act = self->pending_press[i];
+        clear_hold_wait(self, id);
+        press_slot(self, id, &press_act, mapping, true);
+      } else {
+        /* Latched Toggles, Single Tap pulses, and one-shot Macros run until
+         * unlatched / completed without premature release. */
+        bool oneshot_macro = (self->macro_running[i] && !self->macro_loop[i]);
+        if (!self->latched[i] &&
+            self->pulse_remaining[i] <= 0.0 &&
+            !oneshot_macro &&
+            self->held_actions[i].type != CB_ACTION_NONE) {
+          release_slot(self, id);
+        }
       }
     } else if (!was_active && is_active) {
       if (self->latched[i]) {
         /* Second press unlatches / stops the toggled action */
-        release_slot(self, (CbInputId)i);
+        release_slot(self, id);
       } else {
-        /* Finish any previous still-pulsing slot before re-pressing */
-        if (self->held_actions[i].type != CB_ACTION_NONE)
-          release_slot(self, (CbInputId)i);
+        /* Abort any previous still-pulsing / one-shot macro before re-pressing */
+        if (self->held_actions[i].type != CB_ACTION_NONE ||
+            self->hold_wait_active[i] ||
+            self->macro_running[i] ||
+            self->slot_output_count[i] > 0) {
+          release_slot(self, id);
+        }
 
-        if (cb_mapping_config_is_input_active(mapping, (CbInputId)i)) {
-          const CbAction *act = cb_mapping_config_get_binding(mapping, (CbInputId)i);
-          press_slot(self, (CbInputId)i, act, mapping);
+        const CbAction *press_act = cb_mapping_config_get_binding(mapping, id);
+        const CbAction *hold_act = cb_mapping_config_get_hold_binding(mapping, id);
+
+        if (hold_act != NULL &&
+            hold_act->type != CB_ACTION_NONE &&
+            cb_action_is_valid(hold_act)) {
+          self->hold_wait_active[i] = true;
+          self->hold_wait_rem[i] =
+            cb_mapping_config_get_effective_hold_delay_ms(mapping, id) / 1000.0;
+          self->pending_press[i] = (press_act != NULL) ? *press_act : cb_action_none();
+          self->pending_hold[i] = *hold_act;
+        } else {
+          press_slot(self, id, press_act, mapping, false);
         }
       }
     }
@@ -206,7 +461,7 @@ cb_translator_tick(CbTranslator *self,
 
   double dt = CLAMP(dt_sec, 0.0, CB_MAX_TICK_DT_SEC);
 
-  /* 1. Expire active Single Tap pulses */
+  /* 1. Expire already-active Single Tap pulses */
   for (int i = 0; i < CB_INPUT_COUNT; i++) {
     if (self->pulse_remaining[i] > 0.0) {
       self->pulse_remaining[i] -= dt;
@@ -217,48 +472,67 @@ cb_translator_tick(CbTranslator *self,
     }
   }
 
-  /* 2. Continuous analog-stick pointer movement */
+  /* 2. Advance already-running Macros */
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    if (self->macro_running[i])
+      advance_macro_slot(self, (CbInputId)i, dt);
+  }
+
+  /* 3. Continuous analog-stick pointer movement */
   double dx = self->mouse_vx * dt;
   double dy = self->mouse_vy * dt;
   if ((fabs(dx) > 1e-4 || fabs(dy) > 1e-4) && self->sink.send_pointer_motion != NULL)
     self->sink.send_pointer_motion(self->sink_user_data, dx, dy);
 
-  /* 3. Delayed scroll repeat (Default and latched Toggle; never Single Tap or rate == 0) */
+  /* 4. Delayed scroll repeat (Default and latched Toggle; never Single Tap or rate == 0) */
   double rate = isfinite(mapping->scroll_rate)
                   ? CLAMP(mapping->scroll_rate, CB_SCROLL_RATE_MIN, CB_SCROLL_RATE_MAX)
                   : CB_SCROLL_RATE_DEFAULT;
-  if (rate <= 0.0)
-    return;
+  if (rate > 0.0) {
+    double interval = 1.0 / rate;
 
-  double interval = 1.0 / rate;
-
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
-    if (self->held_actions[i].type != CB_ACTION_SCROLL ||
-        self->held_actions[i].mode == CB_ACTION_MODE_SINGLE_TAP) {
-      continue;
-    }
-
-    double rem_dt = dt;
-    if (self->scroll_delay_rem[i] > 0.0) {
-      if (rem_dt + CB_TIMER_EPSILON < self->scroll_delay_rem[i]) {
-        self->scroll_delay_rem[i] -= rem_dt;
+    for (int i = 0; i < CB_INPUT_COUNT; i++) {
+      if (self->held_actions[i].type != CB_ACTION_SCROLL ||
+          self->held_actions[i].mode == CB_ACTION_MODE_SINGLE_TAP) {
         continue;
       }
-      rem_dt -= self->scroll_delay_rem[i];
-      self->scroll_delay_rem[i] = 0.0;
-      if (rem_dt < 0.0)
-        rem_dt = 0.0;
-    }
 
-    self->scroll_accum[i] += rem_dt;
-    if (self->scroll_accum[i] + CB_TIMER_EPSILON >= interval) {
-      int steps = (int)floor((self->scroll_accum[i] + CB_TIMER_EPSILON) / interval);
-      self->scroll_accum[i] = fmax(0.0, self->scroll_accum[i] - (double)steps * interval);
-      if (steps > 0 && self->sink.send_scroll != NULL) {
-        self->sink.send_scroll(self->sink_user_data,
-                               self->held_actions[i].data.scroll_dir,
-                               steps);
+      double rem_dt = dt;
+      if (self->scroll_delay_rem[i] > 0.0) {
+        if (rem_dt + CB_TIMER_EPSILON < self->scroll_delay_rem[i]) {
+          self->scroll_delay_rem[i] -= rem_dt;
+          continue;
+        }
+        rem_dt -= self->scroll_delay_rem[i];
+        self->scroll_delay_rem[i] = 0.0;
+        if (rem_dt < 0.0)
+          rem_dt = 0.0;
       }
+
+      self->scroll_accum[i] += rem_dt;
+      if (self->scroll_accum[i] + CB_TIMER_EPSILON >= interval) {
+        int steps = (int)floor((self->scroll_accum[i] + CB_TIMER_EPSILON) / interval);
+        self->scroll_accum[i] = fmax(0.0, self->scroll_accum[i] - (double)steps * interval);
+        if (steps > 0 && self->sink.send_scroll != NULL) {
+          self->sink.send_scroll(self->sink_user_data,
+                                 self->held_actions[i].data.scroll_dir,
+                                 steps);
+        }
+      }
+    }
+  }
+
+  /* 5. Advance Long Press timers LAST so newly triggered Hold actions do not
+   * lose their first tick immediately in the same frame */
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    if (!self->hold_wait_active[i])
+      continue;
+
+    self->hold_wait_rem[i] -= dt;
+    if (self->hold_wait_rem[i] <= CB_TIMER_EPSILON) {
+      CbAction hold_act = self->pending_hold[i];
+      clear_hold_wait(self, (CbInputId)i);
+      press_slot(self, (CbInputId)i, &hold_act, mapping, false);
     }
   }
 }
@@ -269,13 +543,8 @@ cb_translator_release_all(CbTranslator *self)
   g_return_if_fail(self != NULL);
 
   for (int i = 0; i < CB_INPUT_COUNT; i++) {
-    if (self->held_actions[i].type != CB_ACTION_NONE)
-      release_slot(self, (CbInputId)i);
+    release_slot(self, (CbInputId)i);
     self->prev_active[i] = false;
-    self->latched[i] = false;
-    self->scroll_delay_rem[i] = 0.0;
-    self->scroll_accum[i] = 0.0;
-    self->pulse_remaining[i] = 0.0;
   }
 
   self->mouse_vx = 0.0;
@@ -287,14 +556,11 @@ cb_translator_reset_state(CbTranslator *self)
 {
   g_return_if_fail(self != NULL);
 
-  memset(self->prev_active, 0, sizeof(self->prev_active));
-  memset(self->latched, 0, sizeof(self->latched));
-  memset(self->held_actions, 0, sizeof(self->held_actions));
-  memset(self->scroll_delay_rem, 0, sizeof(self->scroll_delay_rem));
-  memset(self->scroll_accum, 0, sizeof(self->scroll_accum));
-  memset(self->pulse_remaining, 0, sizeof(self->pulse_remaining));
-  self->mouse_vx = 0.0;
-  self->mouse_vy = 0.0;
+  CbInputSink saved_sink = self->sink;
+  void *saved_ud = self->sink_user_data;
+  memset(self, 0, sizeof(*self));
+  self->sink = saved_sink;
+  self->sink_user_data = saved_ud;
 }
 
 void

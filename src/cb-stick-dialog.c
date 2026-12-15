@@ -1,4 +1,5 @@
 #include "cb-stick-dialog.h"
+#include "cb-ui-helpers.h"
 
 #include <math.h>
 
@@ -225,6 +226,23 @@ build_dialog_ui(CbStickDialog *self)
   adw_dialog_set_child(ADW_DIALOG(self), toolbar);
 
   sync_ui_from_mapping(self);
+
+  cb_spin_row_attach_reset_button(self->deadzone_row,
+                                  round(CB_DEADZONE_DEFAULT * 100.0),
+                                  0.5,
+                                  "Reset to default (15%)");
+  cb_spin_row_attach_reset_button(self->threshold_row,
+                                  round(CB_DIGITAL_THRESHOLD_DEFAULT * 100.0),
+                                  0.5,
+                                  "Reset to default (50%)");
+  cb_spin_row_attach_reset_button(self->speed_row,
+                                  CB_MOUSE_SPEED_DEFAULT,
+                                  0.5,
+                                  "Reset to default (900 px/s)");
+  cb_spin_row_attach_reset_button(self->curve_row,
+                                  CB_MOUSE_CURVE_DEFAULT,
+                                  0.05,
+                                  "Reset to default (2.0)");
 
   g_signal_connect(self->radio_directional, "toggled",
                    G_CALLBACK(on_mode_radio_toggled), self);

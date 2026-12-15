@@ -64,6 +64,7 @@ cb_ui_sources = files(
   'cb-controller-view.c',
   'cb-binding-dialog.c',
   'cb-stick-dialog.c',
+  'cb-ui-helpers.c',
   'cb-portal-backend.c',
 )
 

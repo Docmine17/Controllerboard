@@ -38,7 +38,34 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 - [x] End-to-end verification on Arch Linux / KDE Wayland (keyboard, mouse movement, mouse buttons, scroll, light/dark themes, disconnect edge cases)
 - [x] Clean up warnings, memory leaks (ASAN/LSAN/UBSAN check), and UI spacing/responsiveness
 
-## Deferred Backlog (Post-MVP)
+## Release 1.0.0 — Completed
+- [x] Flatpak manifest, GNOME HIG app icons, Freedesktop metadata, and local `--user` installation (`io.github.docmine17.Controllerboard`)
+- [x] Generic controller layout (`generic.svg`) with SDL3 physical names and optional Guide button handling
+- [x] Bind dialog Tab focus cleanup (`GtkGrid` replacement) and public v1.0.0 release with `.flatpak` bundle
+
+## Phase 8 (1.1.0) — Data Model Expansion, Per-Setting Reset UI & Long Press / Combo / Macro Engine
+- [x] Extend `CbAction` and `CbMappingConfig` (inline fixed-capacity structs, v1 JSON backward-compatible) with Long Press (`hold_bindings` + global/per-input `hold_delay_ms`), Simultaneous Combos (`CB_ACTION_COMBO`), and Macro Sequences (`CB_ACTION_MACRO`)
+- [x] Upgrade `CbTranslator` with per-slot virtual output refcounting (zero stuck keys), Long Press state machine (zero latency when no hold binding is set), Combo press/LIFO release, and tick-driven Macro runner (Default loop, Single Tap 1x, Toggle loop)
+- [x] Add reusable per-row `↺` reset-to-default/global button helper and wire it across Input Settings (including new Global Hold Delay ms) and Stick Dialog
+- [x] Update `CbControllerView` pills (`E · Tab`, `Ctrl+C`, `Macro (N)`) and rich tooltips for Press + Long Press bindings
+- [x] Expand unit tests (`test-mapping`, `test-translator`) covering Long Press timing/cancellation, Combos, Macros, shared-key refcounting, and JSON round-trip/v1 migration
+
+## Phase 9 (1.1.0) — Redesigned Bind Dialog (Press / Long Press, Combos, Macro Editor & Live Recorder)
+- [x] Redesign `CbBindingDialog` with top `Press | Long Press` switcher (plus per-input `Hold Delay (ms)` with `↺` reset-to-global on Long Press tab) and non-closing live-apply flow (`Done` / `Esc`)
+- [x] Support Single Key / Simultaneous Combo capture (`Ctrl+C`, `Alt+Tab`, `Shift+LMB`, etc.), quick chips, mouse buttons, and scroll within the `Input` mode
+- [x] Build polished `Macro` step editor (`+ Key`, `+ Mouse`, `+ Scroll`, `+ Delay`, step type Tap/Press/Release, reorder, delete) and in-dialog real-time **Record** mode capturing keystrokes/clicks and delays
+
+## Phase 10 (1.1.0) — Extra Buttons & Sensors (SDL3)
+- [ ] Expand `CbInputId` and `CbGamepadManager` with SDL3 extra buttons (`TOUCHPAD`, `MISC1`, `LEFT/RIGHT_PADDLE1/2`, `MISC2..6`) discovered dynamically via `SDL_GamepadHasButton()`, exposed cleanly at the bottom of the canvas only when present on the active controller
+- [ ] Implement `SDL_SENSOR_GYRO` → Mouse movement (activation modes: Off / Always On / Hold button / Toggle button, sensitivity, Yaw/Roll/Combined axis, invert X/Y, tremor deadzone) with per-row `↺` reset controls
+- [ ] Implement `SDL_SENSOR_ACCEL` → 4-way Tilt directional bindings (Left/Right/Forward/Back) with neutral Recenter calibration and angle threshold, mappable through the full Bind Dialog
+- [ ] Implement PS4/PS5 Touchpad modes (`SDL_GetNumGamepadTouchpads`): Off (System Default to avoid duplicating KDE/libinput cursor), Trackpad Mouse, and Left/Right Split Touchpad Click
+
+## Phase 11 (1.1.0) — Verification, Polish & Release 1.1.0
+- [ ] End-to-end live verification on Arch Linux / KDE Wayland (DualShock 4 gyro/accel/touchpad + Xbox/Generic controllers, Long Press, Combos, Macros, Recorder)
+- [ ] Run ASAN/LSAN/UBSAN memory and undefined-behavior checks across all test suites
+- [ ] Bump version to `1.1.0`, update `metainfo.xml.in` and `README.md`, build Flatpak bundle, push tag `v1.1.0`, publish Gitea/GitHub releases, and close Issue #3
+
+## Deferred Backlog
 - [ ] Multiple named mapping profiles (create, switch, duplicate, delete)
-- [x] Flatpak manifest, GNOME app icons, Freedesktop metadata, and local `--user` installation (`io.github.docmine17.Controllerboard`)
 - [ ] Optional Background portal / minimize-to-tray support

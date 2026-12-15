@@ -17,18 +17,8 @@
   color: @error_color;
 }
 
-.layout-pill {
-  padding: 3px 12px;
-  border-radius: 999px;
-  font-size: 0.85em;
-  font-weight: 600;
-  background-color: alpha(@accent_bg_color, 0.16);
-  color: @accent_color;
-}
-
 .controller-dropdown {
   min-width: 140px;
-  max-width: 220px;
 }
 
 .stick-bar {
@@ -47,21 +37,4 @@
 .stick-mode-pill.mouse-active {
   background-color: alpha(@accent_bg_color, 0.18);
   color: @accent_color;
-}
-
-.option-card {
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid alpha(@window_fg_color, 0.12);
-}
-
-.capture-card {
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid alpha(@window_fg_color, 0.14);
-}
-
-.capture-card.listening {
-  border-color: alpha(@accent_color, 0.65);
-  background-color: alpha(@accent_bg_color, 0.08);
 }

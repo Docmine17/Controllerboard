@@ -34,6 +34,14 @@
 #define CB_SCROLL_DELAY_MAX 1000.0
 #define CB_SCROLL_DELAY_DEFAULT 280.0
 
+#define CB_HOLD_DELAY_MIN 100.0
+#define CB_HOLD_DELAY_MAX 2000.0
+#define CB_HOLD_DELAY_DEFAULT 350.0
+
+#define CB_COMBO_MAX_ITEMS 6
+#define CB_MACRO_MAX_STEPS 32
+#define CB_MACRO_STEP_DELAY_MAX_MS 10000
+
 typedef enum {
   CB_LAYOUT_UNKNOWN = 0,
   CB_LAYOUT_XBOX,
@@ -100,6 +108,8 @@ typedef enum {
   CB_ACTION_KEY,
   CB_ACTION_MOUSE_BUTTON,
   CB_ACTION_SCROLL,
+  CB_ACTION_COMBO,
+  CB_ACTION_MACRO,
 } CbActionType;
 
 typedef enum {
@@ -108,6 +118,44 @@ typedef enum {
   CB_ACTION_MODE_TOGGLE,
 } CbActionMode;
 
+typedef enum {
+  CB_COMBO_ITEM_KEY = 0,
+  CB_COMBO_ITEM_MOUSE_BUTTON,
+} CbComboItemKind;
+
+typedef struct {
+  CbComboItemKind kind;
+  uint32_t code;
+} CbComboItem;
+
+typedef struct {
+  uint8_t count;
+  CbComboItem items[CB_COMBO_MAX_ITEMS];
+} CbComboData;
+
+typedef enum {
+  CB_MACRO_STEP_KEY_TAP = 0,
+  CB_MACRO_STEP_KEY_DOWN,
+  CB_MACRO_STEP_KEY_UP,
+  CB_MACRO_STEP_MOUSE_TAP,
+  CB_MACRO_STEP_MOUSE_DOWN,
+  CB_MACRO_STEP_MOUSE_UP,
+  CB_MACRO_STEP_SCROLL,
+  CB_MACRO_STEP_DELAY,
+} CbMacroStepType;
+
+typedef struct {
+  uint8_t type;       /* CbMacroStepType */
+  uint8_t scroll_dir; /* CbScrollDir for CB_MACRO_STEP_SCROLL */
+  uint16_t delay_ms;  /* [1..CB_MACRO_STEP_DELAY_MAX_MS] for CB_MACRO_STEP_DELAY */
+  uint32_t code;      /* evdev keycode or mouse button */
+} CbMacroStep;
+
+typedef struct {
+  uint8_t count;
+  CbMacroStep steps[CB_MACRO_MAX_STEPS];
+} CbMacroData;
+
 typedef struct {
   CbActionType type;
   CbActionMode mode; /* Default (hold/repeat), Single Tap (pulse/1-step), or Toggle (latch) */
@@ -115,6 +163,8 @@ typedef struct {
     uint32_t keycode;
     uint32_t mouse_button;
     CbScrollDir scroll_dir;
+    CbComboData combo;
+    CbMacroData macro;
   } data;
 } CbAction;
 
@@ -128,10 +178,13 @@ typedef struct {
 
 typedef struct {
   CbAction bindings[CB_INPUT_COUNT];
+  CbAction hold_bindings[CB_INPUT_COUNT];
+  double hold_delay_overrides_ms[CB_INPUT_COUNT]; /* 0.0 = inherit global hold_delay_ms */
   CbStickConfig sticks[CB_STICK_COUNT];
   double trigger_threshold;
   double scroll_rate;
   double scroll_repeat_delay_ms;
+  double hold_delay_ms;
 } CbMappingConfig;
 
 /**
@@ -148,6 +201,12 @@ CbAction cb_action_none(void);
 CbAction cb_action_key(uint32_t evdev_keycode);
 CbAction cb_action_mouse_button(uint32_t evdev_button);
 CbAction cb_action_scroll(CbScrollDir dir);
+CbAction cb_action_combo(const CbComboItem *items, size_t count);
+CbAction cb_action_macro(const CbMacroStep *steps, size_t count);
+CbMacroStep cb_macro_step_key(CbMacroStepType type, uint32_t evdev_keycode);
+CbMacroStep cb_macro_step_mouse(CbMacroStepType type, uint32_t evdev_button);
+CbMacroStep cb_macro_step_scroll(CbScrollDir dir);
+CbMacroStep cb_macro_step_delay(uint16_t delay_ms);
 bool cb_action_is_valid(const CbAction *action);
 char *cb_action_format_label(const CbAction *action);
 const char *cb_action_mode_to_display_name(CbActionMode mode);
@@ -169,6 +228,28 @@ bool cb_mapping_config_set_binding(CbMappingConfig *mapping,
 void cb_mapping_config_clear_binding(CbMappingConfig *mapping, CbInputId input);
 const CbAction *cb_mapping_config_get_binding(const CbMappingConfig *mapping,
                                               CbInputId input);
+
+bool cb_mapping_config_set_hold_binding(CbMappingConfig *mapping,
+                                        CbInputId input,
+                                        CbAction action);
+void cb_mapping_config_clear_hold_binding(CbMappingConfig *mapping, CbInputId input);
+const CbAction *cb_mapping_config_get_hold_binding(const CbMappingConfig *mapping,
+                                                   CbInputId input);
+
+void cb_mapping_config_set_global_hold_delay_ms(CbMappingConfig *mapping,
+                                                double delay_ms);
+void cb_mapping_config_set_hold_delay_override_ms(CbMappingConfig *mapping,
+                                                  CbInputId input,
+                                                  double delay_ms);
+void cb_mapping_config_clear_hold_delay_override(CbMappingConfig *mapping,
+                                                 CbInputId input);
+bool cb_mapping_config_has_hold_delay_override(const CbMappingConfig *mapping,
+                                               CbInputId input);
+double cb_mapping_config_get_effective_hold_delay_ms(const CbMappingConfig *mapping,
+                                                     CbInputId input);
+
+char *cb_mapping_config_format_input_label(const CbMappingConfig *mapping,
+                                           CbInputId input);
 
 bool cb_mapping_config_set_stick_mode(CbMappingConfig *mapping,
                                       CbStickId stick,

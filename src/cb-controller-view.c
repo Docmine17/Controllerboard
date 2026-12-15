@@ -791,8 +791,8 @@ draw_callouts(CbControllerView *self, cairo_t *cr)
       active = self->input_state.active[item->input_id] || self->latched_state[item->input_id];
       hovered = (self->hover_kind == HOVER_INPUT && self->hover_input == item->input_id);
       if (self->mapping != NULL) {
-        const CbAction *act = cb_mapping_config_get_binding(self->mapping, item->input_id);
-        action_label = cb_action_format_label(act);
+        action_label = cb_mapping_config_format_input_label(self->mapping,
+                                                            item->input_id);
         mapped = (action_label != NULL);
       }
     }
@@ -1065,24 +1065,62 @@ on_query_tooltip(GtkWidget *widget,
   }
 
   const char *name = cb_input_id_get_display_name(self->layout, input);
-  g_autofree char *bound = NULL;
-  CbActionMode mode = CB_ACTION_MODE_DEFAULT;
+  const CbAction *press_act = NULL;
+  const CbAction *hold_act = NULL;
+  g_autofree char *press_lbl = NULL;
+  g_autofree char *hold_lbl = NULL;
+
   if (self->mapping != NULL) {
-    const CbAction *act = cb_mapping_config_get_binding(self->mapping, input);
-    bound = cb_action_format_label(act);
-    if (act != NULL && act->type != CB_ACTION_NONE)
-      mode = act->mode;
+    press_act = cb_mapping_config_get_binding(self->mapping, input);
+    press_lbl = cb_action_format_label(press_act);
+    hold_act = cb_mapping_config_get_hold_binding(self->mapping, input);
+    hold_lbl = cb_action_format_label(hold_act);
   }
 
-  g_autofree char *mode_suffix = (mode != CB_ACTION_MODE_DEFAULT)
-                                   ? g_strdup_printf(" (%s)",
-                                                     cb_action_mode_to_display_name(mode))
-                                   : g_strdup("");
-  g_autofree char *text = g_strdup_printf("%s — %s%s\nClick to edit binding",
-                                          name,
-                                          bound != NULL ? bound : "Unmapped",
-                                          mode_suffix);
-  gtk_tooltip_set_text(tooltip, text);
+  const char *press_mode_lbl = NULL;
+  if (press_act != NULL && press_act->type == CB_ACTION_MACRO) {
+    if (press_act->mode == CB_ACTION_MODE_DEFAULT) press_mode_lbl = "Hold Loop";
+    else if (press_act->mode == CB_ACTION_MODE_TOGGLE) press_mode_lbl = "Toggle Loop";
+  } else if (press_act != NULL && press_act->type != CB_ACTION_NONE &&
+             press_act->mode != CB_ACTION_MODE_DEFAULT) {
+    press_mode_lbl = cb_action_mode_to_display_name(press_act->mode);
+  }
+
+  const char *hold_mode_lbl = NULL;
+  if (hold_act != NULL && hold_act->type == CB_ACTION_MACRO) {
+    if (hold_act->mode == CB_ACTION_MODE_DEFAULT) hold_mode_lbl = "Hold Loop";
+    else if (hold_act->mode == CB_ACTION_MODE_TOGGLE) hold_mode_lbl = "Toggle Loop";
+  } else if (hold_act != NULL && hold_act->type != CB_ACTION_NONE &&
+             hold_act->mode != CB_ACTION_MODE_DEFAULT) {
+    hold_mode_lbl = cb_action_mode_to_display_name(hold_act->mode);
+  }
+
+  g_autoptr(GString) tip = g_string_new(name);
+  if (press_lbl == NULL && hold_lbl == NULL) {
+    g_string_append(tip, " — Unmapped");
+  } else if (hold_lbl == NULL) {
+    g_string_append_printf(tip, " — %s", press_lbl);
+    if (press_mode_lbl != NULL)
+      g_string_append_printf(tip, " (%s)", press_mode_lbl);
+  } else {
+    double delay_ms = cb_mapping_config_get_effective_hold_delay_ms(self->mapping, input);
+    bool custom_delay = cb_mapping_config_has_hold_delay_override(self->mapping, input);
+    if (press_lbl != NULL) {
+      g_string_append_printf(tip, "\nPress: %s", press_lbl);
+      if (press_mode_lbl != NULL)
+        g_string_append_printf(tip, " (%s)", press_mode_lbl);
+    }
+    g_string_append_printf(tip,
+                           "\nHold (%.0f ms%s): %s",
+                           round(delay_ms),
+                           custom_delay ? " custom" : "",
+                           hold_lbl);
+    if (hold_mode_lbl != NULL)
+      g_string_append_printf(tip, " (%s)", hold_mode_lbl);
+  }
+  g_string_append(tip, "\nClick to edit binding");
+
+  gtk_tooltip_set_text(tooltip, tip->str);
   return TRUE;
 }
 

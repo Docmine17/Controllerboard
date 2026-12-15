@@ -329,6 +329,221 @@ test_input_display_names(void)
   g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_XBOX, CB_INPUT_L2), ==, "LT");
 }
 
+static void
+test_combos_macros_and_hold_bindings(void)
+{
+  g_autoptr(CbAppConfig) cfg = cb_app_config_new();
+
+  /* Valid combos: LCtrl+C and LShift+LMB */
+  const CbComboItem ctrl_c_items[] = {
+    { CB_COMBO_ITEM_KEY, KEY_LEFTCTRL },
+    { CB_COMBO_ITEM_KEY, KEY_C },
+  };
+  CbAction ctrl_c = cb_action_combo(ctrl_c_items, G_N_ELEMENTS(ctrl_c_items));
+  g_assert_true(cb_action_is_valid(&ctrl_c));
+  g_autofree char *lbl_cc = cb_action_format_label(&ctrl_c);
+  g_assert_cmpstr(lbl_cc, ==, "LCtrl+C");
+
+  const CbComboItem shift_lmb_items[] = {
+    { CB_COMBO_ITEM_KEY, KEY_LEFTSHIFT },
+    { CB_COMBO_ITEM_MOUSE_BUTTON, BTN_LEFT },
+  };
+  CbAction shift_lmb = cb_action_combo(shift_lmb_items, G_N_ELEMENTS(shift_lmb_items));
+  g_assert_true(cb_action_is_valid(&shift_lmb));
+  g_autofree char *lbl_sl = cb_action_format_label(&shift_lmb);
+  g_assert_cmpstr(lbl_sl, ==, "LShift+LMB");
+
+  /* Invalid combos rejected (empty, duplicate, invalid code, oversized without overflow) */
+  CbAction empty_combo = cb_action_combo(NULL, 0);
+  g_assert_false(cb_action_is_valid(&empty_combo));
+
+  const CbComboItem dup_items[] = {
+    { CB_COMBO_ITEM_KEY, KEY_A },
+    { CB_COMBO_ITEM_KEY, KEY_A },
+  };
+  CbAction dup_combo = cb_action_combo(dup_items, G_N_ELEMENTS(dup_items));
+  g_assert_false(cb_action_is_valid(&dup_combo));
+
+  CbComboItem too_many_combo[CB_COMBO_MAX_ITEMS + 2];
+  for (size_t i = 0; i < G_N_ELEMENTS(too_many_combo); i++) {
+    too_many_combo[i].kind = CB_COMBO_ITEM_KEY;
+    too_many_combo[i].code = (uint32_t)(KEY_1 + i);
+  }
+  CbAction big_combo = cb_action_combo(too_many_combo, G_N_ELEMENTS(too_many_combo));
+  g_assert_false(cb_action_is_valid(&big_combo));
+
+  /* Valid & invalid macros */
+  const CbMacroStep valid_steps[] = {
+    cb_macro_step_key(CB_MACRO_STEP_KEY_TAP, KEY_E),
+    cb_macro_step_delay(50),
+    cb_macro_step_mouse(CB_MACRO_STEP_MOUSE_TAP, BTN_LEFT),
+    cb_macro_step_scroll(CB_SCROLL_UP),
+  };
+  CbAction macro = cb_action_macro(valid_steps, G_N_ELEMENTS(valid_steps));
+  g_assert_true(cb_action_is_valid(&macro));
+  g_autofree char *lbl_macro = cb_action_format_label(&macro);
+  g_assert_cmpstr(lbl_macro, ==, "Macro (4)");
+
+  CbAction empty_macro = cb_action_macro(NULL, 0);
+  g_assert_false(cb_action_is_valid(&empty_macro));
+
+  const CbMacroStep zero_delay[] = { cb_macro_step_delay(0) };
+  CbAction bad_delay0 = cb_action_macro(zero_delay, 1);
+  g_assert_false(cb_action_is_valid(&bad_delay0));
+
+  const CbMacroStep huge_delay[] = { cb_macro_step_delay(CB_MACRO_STEP_DELAY_MAX_MS + 1) };
+  CbAction bad_delay_big = cb_action_macro(huge_delay, 1);
+  g_assert_false(cb_action_is_valid(&bad_delay_big));
+
+  CbMacroStep too_many_steps[CB_MACRO_MAX_STEPS + 2];
+  for (size_t i = 0; i < G_N_ELEMENTS(too_many_steps); i++)
+    too_many_steps[i] = cb_macro_step_key(CB_MACRO_STEP_KEY_TAP, KEY_A);
+  CbAction big_macro = cb_action_macro(too_many_steps, G_N_ELEMENTS(too_many_steps));
+  g_assert_false(cb_action_is_valid(&big_macro));
+
+  /* Hold bindings, global/per-input delay & formatted dual labels */
+  g_assert_cmpfloat_with_epsilon(cfg->mapping.hold_delay_ms, CB_HOLD_DELAY_DEFAULT, 1e-6);
+  g_assert_false(cb_mapping_config_has_hold_delay_override(&cfg->mapping, CB_INPUT_NORTH));
+  g_assert_cmpfloat_with_epsilon(
+    cb_mapping_config_get_effective_hold_delay_ms(&cfg->mapping, CB_INPUT_NORTH),
+    CB_HOLD_DELAY_DEFAULT,
+    1e-6);
+
+  cb_mapping_config_set_global_hold_delay_ms(&cfg->mapping, 450.0);
+  g_assert_cmpfloat_with_epsilon(
+    cb_mapping_config_get_effective_hold_delay_ms(&cfg->mapping, CB_INPUT_NORTH),
+    450.0,
+    1e-6);
+
+  cb_mapping_config_set_hold_delay_override_ms(&cfg->mapping, CB_INPUT_NORTH, 180.0);
+  g_assert_true(cb_mapping_config_has_hold_delay_override(&cfg->mapping, CB_INPUT_NORTH));
+  g_assert_cmpfloat_with_epsilon(
+    cb_mapping_config_get_effective_hold_delay_ms(&cfg->mapping, CB_INPUT_NORTH),
+    180.0,
+    1e-6);
+
+  /* <= 0 or NaN clears override back to global */
+  cb_mapping_config_set_hold_delay_override_ms(&cfg->mapping, CB_INPUT_NORTH, 0.0);
+  g_assert_false(cb_mapping_config_has_hold_delay_override(&cfg->mapping, CB_INPUT_NORTH));
+  cb_mapping_config_set_hold_delay_override_ms(&cfg->mapping, CB_INPUT_NORTH, 600.0);
+  cb_mapping_config_set_hold_delay_override_ms(&cfg->mapping, CB_INPUT_NORTH, NAN);
+  g_assert_false(cb_mapping_config_has_hold_delay_override(&cfg->mapping, CB_INPUT_NORTH));
+
+  /* Dual labels: unmapped, Press only, Hold only, Press + Hold */
+  g_assert_null(cb_mapping_config_format_input_label(&cfg->mapping, CB_INPUT_NORTH));
+  g_assert_true(cb_mapping_config_set_binding(&cfg->mapping, CB_INPUT_NORTH, cb_action_key(KEY_E)));
+  g_autofree char *lbl_p = cb_mapping_config_format_input_label(&cfg->mapping, CB_INPUT_NORTH);
+  g_assert_cmpstr(lbl_p, ==, "E");
+
+  g_assert_true(cb_mapping_config_set_hold_binding(&cfg->mapping, CB_INPUT_NORTH, cb_action_key(KEY_TAB)));
+  g_autofree char *lbl_ph = cb_mapping_config_format_input_label(&cfg->mapping, CB_INPUT_NORTH);
+  g_assert_cmpstr(lbl_ph, ==, "E · Tab");
+
+  cb_mapping_config_clear_binding(&cfg->mapping, CB_INPUT_NORTH);
+  g_autofree char *lbl_h = cb_mapping_config_format_input_label(&cfg->mapping, CB_INPUT_NORTH);
+  g_assert_cmpstr(lbl_h, ==, "· Tab");
+
+  /* Reset clears hold bindings, overrides, and restores global hold delay */
+  cb_mapping_config_set_hold_delay_override_ms(&cfg->mapping, CB_INPUT_NORTH, 500.0);
+  cb_mapping_config_reset(&cfg->mapping);
+  g_assert_cmpint(cb_mapping_config_get_hold_binding(&cfg->mapping, CB_INPUT_NORTH)->type,
+                  ==,
+                  CB_ACTION_NONE);
+  g_assert_false(cb_mapping_config_has_hold_delay_override(&cfg->mapping, CB_INPUT_NORTH));
+  g_assert_cmpfloat_with_epsilon(cfg->mapping.hold_delay_ms, CB_HOLD_DELAY_DEFAULT, 1e-6);
+}
+
+static void
+test_phase8_json_roundtrip_and_migration(void)
+{
+  g_autofree char *tmp_dir = g_dir_make_tmp("controllerboard-p8-XXXXXX", NULL);
+  g_assert_nonnull(tmp_dir);
+  g_autofree char *path = g_build_filename(tmp_dir, "config.json", NULL);
+
+  g_autoptr(CbAppConfig) orig = cb_app_config_new();
+  cb_mapping_config_set_global_hold_delay_ms(&orig->mapping, 420.0);
+  cb_mapping_config_set_hold_delay_override_ms(&orig->mapping, CB_INPUT_NORTH, 220.0);
+
+  const CbComboItem cc[] = {
+    { CB_COMBO_ITEM_KEY, KEY_LEFTCTRL },
+    { CB_COMBO_ITEM_KEY, KEY_C },
+  };
+  CbAction combo_act = cb_action_combo(cc, G_N_ELEMENTS(cc));
+  combo_act.mode = CB_ACTION_MODE_SINGLE_TAP;
+  g_assert_true(cb_mapping_config_set_binding(&orig->mapping, CB_INPUT_NORTH, combo_act));
+
+  const CbMacroStep msteps[] = {
+    cb_macro_step_key(CB_MACRO_STEP_KEY_DOWN, KEY_LEFTSHIFT),
+    cb_macro_step_key(CB_MACRO_STEP_KEY_TAP, KEY_E),
+    cb_macro_step_delay(75),
+    cb_macro_step_mouse(CB_MACRO_STEP_MOUSE_TAP, BTN_RIGHT),
+    cb_macro_step_scroll(CB_SCROLL_DOWN),
+    cb_macro_step_key(CB_MACRO_STEP_KEY_UP, KEY_LEFTSHIFT),
+  };
+  CbAction macro_act = cb_action_macro(msteps, G_N_ELEMENTS(msteps));
+  macro_act.mode = CB_ACTION_MODE_TOGGLE;
+  g_assert_true(cb_mapping_config_set_hold_binding(&orig->mapping, CB_INPUT_NORTH, macro_act));
+
+  g_autoptr(GError) error = NULL;
+  g_assert_true(cb_app_config_save_to_file(orig, path, &error));
+  g_assert_no_error(error);
+
+  g_autoptr(CbAppConfig) loaded = cb_app_config_new();
+  g_assert_true(cb_app_config_load_from_file(loaded, path, &error));
+  g_assert_no_error(error);
+
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.hold_delay_ms, 420.0, 1e-6);
+  g_assert_true(cb_mapping_config_has_hold_delay_override(&loaded->mapping, CB_INPUT_NORTH));
+  g_assert_cmpfloat_with_epsilon(
+    cb_mapping_config_get_effective_hold_delay_ms(&loaded->mapping, CB_INPUT_NORTH),
+    220.0,
+    1e-6);
+
+  const CbAction *p = cb_mapping_config_get_binding(&loaded->mapping, CB_INPUT_NORTH);
+  g_assert_cmpint(p->type, ==, CB_ACTION_COMBO);
+  g_assert_cmpint(p->mode, ==, CB_ACTION_MODE_SINGLE_TAP);
+  g_assert_cmpuint(p->data.combo.count, ==, 2);
+  g_assert_cmpuint(p->data.combo.items[0].code, ==, KEY_LEFTCTRL);
+  g_assert_cmpuint(p->data.combo.items[1].code, ==, KEY_C);
+
+  const CbAction *h = cb_mapping_config_get_hold_binding(&loaded->mapping, CB_INPUT_NORTH);
+  g_assert_cmpint(h->type, ==, CB_ACTION_MACRO);
+  g_assert_cmpint(h->mode, ==, CB_ACTION_MODE_TOGGLE);
+  g_assert_cmpuint(h->data.macro.count, ==, 6);
+  g_assert_cmpuint(h->data.macro.steps[2].type, ==, CB_MACRO_STEP_DELAY);
+  g_assert_cmpuint(h->data.macro.steps[2].delay_ms, ==, 75);
+  g_assert_cmpuint(h->data.macro.steps[3].code, ==, BTN_RIGHT);
+  g_assert_cmpuint(h->data.macro.steps[4].scroll_dir, ==, CB_SCROLL_DOWN);
+
+  /* Malformed arrays & out-of-range delays are ignored without breaking valid bindings */
+  g_autofree char *bad_path = g_build_filename(tmp_dir, "malformed.json", NULL);
+  const char *bad_json =
+    "{"
+    "  \"version\": 1,"
+    "  \"mapping\": {"
+    "    \"bindings\": {"
+    "      \"south\": {\"type\": \"key\", \"code\": \"KEY_SPACE\"},"
+    "      \"east\": {\"type\": \"combo\", \"items\": [123, \"not_obj\"]},"
+    "      \"west\": {\"type\": \"macro\", \"steps\": [{\"type\": \"delay\", \"ms\": 99999}]},"
+    "      \"north\": {\"type\": \"macro\", \"steps\": [{\"type\": \"delay\", \"ms\": 0}]}"
+    "    }"
+    "  }"
+    "}";
+  g_assert_true(g_file_set_contents(bad_path, bad_json, -1, NULL));
+  g_assert_true(cb_app_config_load_from_file(loaded, bad_path, &error));
+  g_assert_no_error(error);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_SOUTH].type, ==, CB_ACTION_KEY);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_EAST].type, ==, CB_ACTION_NONE);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_WEST].type, ==, CB_ACTION_NONE);
+  g_assert_cmpint(loaded->mapping.bindings[CB_INPUT_NORTH].type, ==, CB_ACTION_NONE);
+  /* v1 JSON without hold_delay_ms defaults cleanly to 350 ms */
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.hold_delay_ms, CB_HOLD_DELAY_DEFAULT, 1e-6);
+
+  g_unlink(path);
+  g_unlink(bad_path);
+  g_rmdir(tmp_dir);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -339,6 +554,10 @@ main(int argc, char *argv[])
   g_test_add_func("/mapping/stick_modes_and_clamping", test_stick_modes_and_clamping);
   g_test_add_func("/mapping/json_roundtrip_and_security", test_json_roundtrip_and_security);
   g_test_add_func("/mapping/input_display_names", test_input_display_names);
+  g_test_add_func("/mapping/combos_macros_and_hold_bindings",
+                  test_combos_macros_and_hold_bindings);
+  g_test_add_func("/mapping/phase8_json_roundtrip_and_migration",
+                  test_phase8_json_roundtrip_and_migration);
 
   return g_test_run();
 }

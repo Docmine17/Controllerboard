@@ -21,6 +21,7 @@ void cb_application_set_translation_enabled(CbApplication *self,
                                             bool enabled,
                                             GtkWindow *parent_window);
 void cb_application_set_translation_paused(CbApplication *self, bool paused);
+void cb_application_release_all_inputs(CbApplication *self);
 void cb_application_notify_mapping_changed(CbApplication *self);
 
 void cb_application_mark_config_dirty(CbApplication *self);

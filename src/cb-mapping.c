@@ -148,6 +148,76 @@ cb_action_scroll(CbScrollDir dir)
   return action;
 }
 
+CbAction
+cb_action_combo(const CbComboItem *items, size_t count)
+{
+  CbAction action = {0};
+  action.type = CB_ACTION_COMBO;
+  if (items == NULL || count == 0) {
+    action.data.combo.count = 0;
+    return action;
+  }
+
+  action.data.combo.count = (count > UINT8_MAX) ? UINT8_MAX : (uint8_t)count;
+  size_t copy_n = MIN(count, (size_t)CB_COMBO_MAX_ITEMS);
+  for (size_t i = 0; i < copy_n; i++)
+    action.data.combo.items[i] = items[i];
+  return action;
+}
+
+CbAction
+cb_action_macro(const CbMacroStep *steps, size_t count)
+{
+  CbAction action = {0};
+  action.type = CB_ACTION_MACRO;
+  if (steps == NULL || count == 0) {
+    action.data.macro.count = 0;
+    return action;
+  }
+
+  action.data.macro.count = (count > UINT8_MAX) ? UINT8_MAX : (uint8_t)count;
+  size_t copy_n = MIN(count, (size_t)CB_MACRO_MAX_STEPS);
+  for (size_t i = 0; i < copy_n; i++)
+    action.data.macro.steps[i] = steps[i];
+  return action;
+}
+
+CbMacroStep
+cb_macro_step_key(CbMacroStepType type, uint32_t evdev_keycode)
+{
+  CbMacroStep step = {0};
+  step.type = (uint8_t)type;
+  step.code = evdev_keycode;
+  return step;
+}
+
+CbMacroStep
+cb_macro_step_mouse(CbMacroStepType type, uint32_t evdev_button)
+{
+  CbMacroStep step = {0};
+  step.type = (uint8_t)type;
+  step.code = evdev_button;
+  return step;
+}
+
+CbMacroStep
+cb_macro_step_scroll(CbScrollDir dir)
+{
+  CbMacroStep step = {0};
+  step.type = (uint8_t)CB_MACRO_STEP_SCROLL;
+  step.scroll_dir = (uint8_t)dir;
+  return step;
+}
+
+CbMacroStep
+cb_macro_step_delay(uint16_t delay_ms)
+{
+  CbMacroStep step = {0};
+  step.type = (uint8_t)CB_MACRO_STEP_DELAY;
+  step.delay_ms = delay_ms;
+  return step;
+}
+
 static bool
 is_valid_action_mode(CbActionMode mode)
 {
@@ -203,6 +273,70 @@ cb_action_mode_to_display_name(CbActionMode mode)
   }
 }
 
+static bool
+is_valid_combo(const CbComboData *combo)
+{
+  if (combo->count == 0 || combo->count > CB_COMBO_MAX_ITEMS)
+    return false;
+
+  for (uint8_t i = 0; i < combo->count; i++) {
+    const CbComboItem *it = &combo->items[i];
+    if (it->kind == CB_COMBO_ITEM_KEY) {
+      if (!cb_keycode_is_valid_key(it->code))
+        return false;
+    } else if (it->kind == CB_COMBO_ITEM_MOUSE_BUTTON) {
+      if (!cb_keycode_is_valid_mouse_button(it->code))
+        return false;
+    } else {
+      return false;
+    }
+
+    for (uint8_t j = 0; j < i; j++) {
+      if (combo->items[j].kind == it->kind && combo->items[j].code == it->code)
+        return false;
+    }
+  }
+  return true;
+}
+
+static bool
+is_valid_macro_step(const CbMacroStep *step)
+{
+  switch ((CbMacroStepType)step->type) {
+    case CB_MACRO_STEP_KEY_TAP:
+    case CB_MACRO_STEP_KEY_DOWN:
+    case CB_MACRO_STEP_KEY_UP:
+      return cb_keycode_is_valid_key(step->code);
+
+    case CB_MACRO_STEP_MOUSE_TAP:
+    case CB_MACRO_STEP_MOUSE_DOWN:
+    case CB_MACRO_STEP_MOUSE_UP:
+      return cb_keycode_is_valid_mouse_button(step->code);
+
+    case CB_MACRO_STEP_SCROLL:
+      return is_valid_scroll_dir((CbScrollDir)step->scroll_dir);
+
+    case CB_MACRO_STEP_DELAY:
+      return step->delay_ms >= 1 && step->delay_ms <= CB_MACRO_STEP_DELAY_MAX_MS;
+
+    default:
+      return false;
+  }
+}
+
+static bool
+is_valid_macro(const CbMacroData *macro)
+{
+  if (macro->count == 0 || macro->count > CB_MACRO_MAX_STEPS)
+    return false;
+
+  for (uint8_t i = 0; i < macro->count; i++) {
+    if (!is_valid_macro_step(&macro->steps[i]))
+      return false;
+  }
+  return true;
+}
+
 bool
 cb_action_is_valid(const CbAction *action)
 {
@@ -221,6 +355,10 @@ cb_action_is_valid(const CbAction *action)
       return cb_keycode_is_valid_mouse_button(action->data.mouse_button);
     case CB_ACTION_SCROLL:
       return is_valid_scroll_dir(action->data.scroll_dir);
+    case CB_ACTION_COMBO:
+      return is_valid_combo(&action->data.combo);
+    case CB_ACTION_MACRO:
+      return is_valid_macro(&action->data.macro);
     default:
       return false;
   }
@@ -247,6 +385,23 @@ cb_action_format_label(const CbAction *action)
         case CB_SCROLL_RIGHT: return g_strdup("Scr →");
         default:              return NULL;
       }
+    case CB_ACTION_COMBO: {
+      if (!is_valid_combo(&action->data.combo))
+        return NULL;
+
+      GString *str = g_string_new(NULL);
+      for (uint8_t i = 0; i < action->data.combo.count; i++) {
+        g_autofree char *part = cb_keycode_format_short(action->data.combo.items[i].code);
+        if (i > 0)
+          g_string_append_c(str, '+');
+        g_string_append(str, part != NULL ? part : "?");
+      }
+      return g_string_free(str, FALSE);
+    }
+    case CB_ACTION_MACRO:
+      if (!is_valid_macro(&action->data.macro))
+        return NULL;
+      return g_strdup_printf("Macro (%u)", (unsigned)action->data.macro.count);
     default:
       return NULL;
   }
@@ -409,8 +564,11 @@ cb_mapping_config_reset(CbMappingConfig *mapping)
 {
   g_return_if_fail(mapping != NULL);
 
-  for (int i = 0; i < CB_INPUT_COUNT; i++)
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
     mapping->bindings[i] = cb_action_none();
+    mapping->hold_bindings[i] = cb_action_none();
+    mapping->hold_delay_overrides_ms[i] = 0.0;
+  }
 
   for (int s = 0; s < CB_STICK_COUNT; s++)
     cb_stick_config_set_defaults(&mapping->sticks[s]);
@@ -418,6 +576,7 @@ cb_mapping_config_reset(CbMappingConfig *mapping)
   mapping->trigger_threshold = CB_TRIGGER_THRESHOLD_DEFAULT;
   mapping->scroll_rate = CB_SCROLL_RATE_DEFAULT;
   mapping->scroll_repeat_delay_ms = CB_SCROLL_DELAY_DEFAULT;
+  mapping->hold_delay_ms = CB_HOLD_DELAY_DEFAULT;
 }
 
 bool
@@ -454,6 +613,133 @@ cb_mapping_config_get_binding(const CbMappingConfig *mapping, CbInputId input)
     return NULL;
 
   return &mapping->bindings[input];
+}
+
+bool
+cb_mapping_config_set_hold_binding(CbMappingConfig *mapping,
+                                   CbInputId input,
+                                   CbAction action)
+{
+  if (mapping == NULL || input < 0 || input >= CB_INPUT_COUNT)
+    return false;
+
+  if (!cb_action_is_valid(&action))
+    return false;
+
+  if (action.type == CB_ACTION_NONE)
+    action.mode = CB_ACTION_MODE_DEFAULT;
+
+  mapping->hold_bindings[input] = action;
+  return true;
+}
+
+void
+cb_mapping_config_clear_hold_binding(CbMappingConfig *mapping, CbInputId input)
+{
+  if (mapping == NULL || input < 0 || input >= CB_INPUT_COUNT)
+    return;
+
+  mapping->hold_bindings[input] = cb_action_none();
+}
+
+const CbAction *
+cb_mapping_config_get_hold_binding(const CbMappingConfig *mapping,
+                                   CbInputId input)
+{
+  if (mapping == NULL || input < 0 || input >= CB_INPUT_COUNT)
+    return NULL;
+
+  return &mapping->hold_bindings[input];
+}
+
+void
+cb_mapping_config_set_global_hold_delay_ms(CbMappingConfig *mapping,
+                                           double delay_ms)
+{
+  g_return_if_fail(mapping != NULL);
+
+  mapping->hold_delay_ms = sanitize_double(delay_ms,
+                                           CB_HOLD_DELAY_DEFAULT,
+                                           CB_HOLD_DELAY_MIN,
+                                           CB_HOLD_DELAY_MAX);
+}
+
+void
+cb_mapping_config_set_hold_delay_override_ms(CbMappingConfig *mapping,
+                                             CbInputId input,
+                                             double delay_ms)
+{
+  if (mapping == NULL || input < 0 || input >= CB_INPUT_COUNT)
+    return;
+
+  if (!isfinite(delay_ms) || delay_ms <= 0.0) {
+    mapping->hold_delay_overrides_ms[input] = 0.0;
+    return;
+  }
+
+  mapping->hold_delay_overrides_ms[input] = CLAMP(delay_ms,
+                                                  CB_HOLD_DELAY_MIN,
+                                                  CB_HOLD_DELAY_MAX);
+}
+
+void
+cb_mapping_config_clear_hold_delay_override(CbMappingConfig *mapping,
+                                            CbInputId input)
+{
+  if (mapping == NULL || input < 0 || input >= CB_INPUT_COUNT)
+    return;
+
+  mapping->hold_delay_overrides_ms[input] = 0.0;
+}
+
+bool
+cb_mapping_config_has_hold_delay_override(const CbMappingConfig *mapping,
+                                          CbInputId input)
+{
+  if (mapping == NULL || input < 0 || input >= CB_INPUT_COUNT)
+    return false;
+
+  double ov = mapping->hold_delay_overrides_ms[input];
+  return isfinite(ov) && ov > 0.0;
+}
+
+double
+cb_mapping_config_get_effective_hold_delay_ms(const CbMappingConfig *mapping,
+                                              CbInputId input)
+{
+  if (mapping == NULL)
+    return CB_HOLD_DELAY_DEFAULT;
+
+  if (input >= 0 && input < CB_INPUT_COUNT) {
+    double ov = mapping->hold_delay_overrides_ms[input];
+    if (isfinite(ov) && ov > 0.0)
+      return CLAMP(ov, CB_HOLD_DELAY_MIN, CB_HOLD_DELAY_MAX);
+  }
+
+  return sanitize_double(mapping->hold_delay_ms,
+                         CB_HOLD_DELAY_DEFAULT,
+                         CB_HOLD_DELAY_MIN,
+                         CB_HOLD_DELAY_MAX);
+}
+
+char *
+cb_mapping_config_format_input_label(const CbMappingConfig *mapping,
+                                     CbInputId input)
+{
+  if (mapping == NULL || input < 0 || input >= CB_INPUT_COUNT)
+    return NULL;
+
+  g_autofree char *press_lbl = cb_action_format_label(&mapping->bindings[input]);
+  g_autofree char *hold_lbl = cb_action_format_label(&mapping->hold_bindings[input]);
+
+  if (press_lbl != NULL && hold_lbl != NULL)
+    return g_strdup_printf("%s · %s", press_lbl, hold_lbl);
+  if (press_lbl != NULL)
+    return g_steal_pointer(&press_lbl);
+  if (hold_lbl != NULL)
+    return g_strdup_printf("· %s", hold_lbl);
+
+  return NULL;
 }
 
 bool
@@ -587,6 +873,134 @@ cb_app_config_get_default_path(void)
                           NULL);
 }
 
+static const char *
+macro_step_type_to_string(CbMacroStepType type)
+{
+  switch (type) {
+    case CB_MACRO_STEP_KEY_TAP:    return "key_tap";
+    case CB_MACRO_STEP_KEY_DOWN:   return "key_down";
+    case CB_MACRO_STEP_KEY_UP:     return "key_up";
+    case CB_MACRO_STEP_MOUSE_TAP:  return "mouse_tap";
+    case CB_MACRO_STEP_MOUSE_DOWN: return "mouse_down";
+    case CB_MACRO_STEP_MOUSE_UP:   return "mouse_up";
+    case CB_MACRO_STEP_SCROLL:     return "scroll";
+    case CB_MACRO_STEP_DELAY:      return "delay";
+    default:                       return NULL;
+  }
+}
+
+static bool
+macro_step_type_from_string(const char *str, CbMacroStepType *out_type)
+{
+  if (str == NULL)
+    return false;
+  if (g_strcmp0(str, "key_tap") == 0)    { *out_type = CB_MACRO_STEP_KEY_TAP;    return true; }
+  if (g_strcmp0(str, "key_down") == 0)   { *out_type = CB_MACRO_STEP_KEY_DOWN;   return true; }
+  if (g_strcmp0(str, "key_up") == 0)     { *out_type = CB_MACRO_STEP_KEY_UP;     return true; }
+  if (g_strcmp0(str, "mouse_tap") == 0)  { *out_type = CB_MACRO_STEP_MOUSE_TAP;  return true; }
+  if (g_strcmp0(str, "mouse_down") == 0) { *out_type = CB_MACRO_STEP_MOUSE_DOWN; return true; }
+  if (g_strcmp0(str, "mouse_up") == 0)   { *out_type = CB_MACRO_STEP_MOUSE_UP;   return true; }
+  if (g_strcmp0(str, "scroll") == 0)     { *out_type = CB_MACRO_STEP_SCROLL;     return true; }
+  if (g_strcmp0(str, "delay") == 0)      { *out_type = CB_MACRO_STEP_DELAY;      return true; }
+  return false;
+}
+
+static void
+serialize_action(JsonBuilder *builder, const CbAction *action)
+{
+  json_builder_begin_object(builder);
+  switch (action->type) {
+    case CB_ACTION_KEY:
+      json_builder_set_member_name(builder, "type");
+      json_builder_add_string_value(builder, "key");
+      json_builder_set_member_name(builder, "code");
+      json_builder_add_string_value(builder, cb_keycode_to_name(action->data.keycode));
+      break;
+
+    case CB_ACTION_MOUSE_BUTTON:
+      json_builder_set_member_name(builder, "type");
+      json_builder_add_string_value(builder, "mouse_button");
+      json_builder_set_member_name(builder, "code");
+      json_builder_add_string_value(builder, cb_keycode_to_name(action->data.mouse_button));
+      break;
+
+    case CB_ACTION_SCROLL:
+      json_builder_set_member_name(builder, "type");
+      json_builder_add_string_value(builder, "scroll");
+      json_builder_set_member_name(builder, "direction");
+      json_builder_add_string_value(builder, scroll_dir_to_string(action->data.scroll_dir));
+      break;
+
+    case CB_ACTION_COMBO:
+      json_builder_set_member_name(builder, "type");
+      json_builder_add_string_value(builder, "combo");
+      json_builder_set_member_name(builder, "items");
+      json_builder_begin_array(builder);
+      for (uint8_t i = 0; i < action->data.combo.count; i++) {
+        const CbComboItem *it = &action->data.combo.items[i];
+        json_builder_begin_object(builder);
+        json_builder_set_member_name(builder, "type");
+        json_builder_add_string_value(builder,
+                                      it->kind == CB_COMBO_ITEM_MOUSE_BUTTON
+                                        ? "mouse_button"
+                                        : "key");
+        json_builder_set_member_name(builder, "code");
+        json_builder_add_string_value(builder, cb_keycode_to_name(it->code));
+        json_builder_end_object(builder);
+      }
+      json_builder_end_array(builder);
+      break;
+
+    case CB_ACTION_MACRO:
+      json_builder_set_member_name(builder, "type");
+      json_builder_add_string_value(builder, "macro");
+      json_builder_set_member_name(builder, "steps");
+      json_builder_begin_array(builder);
+      for (uint8_t i = 0; i < action->data.macro.count; i++) {
+        const CbMacroStep *st = &action->data.macro.steps[i];
+        json_builder_begin_object(builder);
+        json_builder_set_member_name(builder, "type");
+        json_builder_add_string_value(builder,
+                                      macro_step_type_to_string((CbMacroStepType)st->type));
+        switch ((CbMacroStepType)st->type) {
+          case CB_MACRO_STEP_KEY_TAP:
+          case CB_MACRO_STEP_KEY_DOWN:
+          case CB_MACRO_STEP_KEY_UP:
+          case CB_MACRO_STEP_MOUSE_TAP:
+          case CB_MACRO_STEP_MOUSE_DOWN:
+          case CB_MACRO_STEP_MOUSE_UP:
+            json_builder_set_member_name(builder, "code");
+            json_builder_add_string_value(builder, cb_keycode_to_name(st->code));
+            break;
+          case CB_MACRO_STEP_SCROLL:
+            json_builder_set_member_name(builder, "direction");
+            json_builder_add_string_value(builder,
+                                          scroll_dir_to_string((CbScrollDir)st->scroll_dir));
+            break;
+          case CB_MACRO_STEP_DELAY:
+            json_builder_set_member_name(builder, "ms");
+            json_builder_add_int_value(builder, (gint64)st->delay_ms);
+            break;
+          default:
+            break;
+        }
+        json_builder_end_object(builder);
+      }
+      json_builder_end_array(builder);
+      break;
+
+    case CB_ACTION_NONE:
+    default:
+      break;
+  }
+
+  if (action->mode != CB_ACTION_MODE_DEFAULT) {
+    json_builder_set_member_name(builder, "mode");
+    json_builder_add_string_value(builder, action_mode_to_string(action->mode));
+  }
+  json_builder_end_object(builder);
+}
+
 static void
 serialize_stick(JsonBuilder *builder, const char *name, const CbStickConfig *stick)
 {
@@ -649,6 +1063,8 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
   json_builder_add_double_value(builder, cfg->mapping.scroll_rate);
   json_builder_set_member_name(builder, "scroll_repeat_delay_ms");
   json_builder_add_double_value(builder, cfg->mapping.scroll_repeat_delay_ms);
+  json_builder_set_member_name(builder, "hold_delay_ms");
+  json_builder_add_double_value(builder, cfg->mapping.hold_delay_ms);
 
   json_builder_set_member_name(builder, "sticks");
   json_builder_begin_object(builder);
@@ -664,38 +1080,30 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
       continue;
 
     json_builder_set_member_name(builder, INPUT_NAMES[i]);
-    json_builder_begin_object(builder);
-    switch (action->type) {
-      case CB_ACTION_KEY:
-        json_builder_set_member_name(builder, "type");
-        json_builder_add_string_value(builder, "key");
-        json_builder_set_member_name(builder, "code");
-        json_builder_add_string_value(builder,
-                                      cb_keycode_to_name(action->data.keycode));
-        break;
-      case CB_ACTION_MOUSE_BUTTON:
-        json_builder_set_member_name(builder, "type");
-        json_builder_add_string_value(builder, "mouse_button");
-        json_builder_set_member_name(builder, "code");
-        json_builder_add_string_value(builder,
-                                      cb_keycode_to_name(action->data.mouse_button));
-        break;
-      case CB_ACTION_SCROLL:
-        json_builder_set_member_name(builder, "type");
-        json_builder_add_string_value(builder, "scroll");
-        json_builder_set_member_name(builder, "direction");
-        json_builder_add_string_value(builder,
-                                      scroll_dir_to_string(action->data.scroll_dir));
-        break;
-      case CB_ACTION_NONE:
-      default:
-        break;
-    }
-    if (action->mode != CB_ACTION_MODE_DEFAULT) {
-      json_builder_set_member_name(builder, "mode");
-      json_builder_add_string_value(builder, action_mode_to_string(action->mode));
-    }
-    json_builder_end_object(builder);
+    serialize_action(builder, action);
+  }
+  json_builder_end_object(builder);
+
+  json_builder_set_member_name(builder, "hold_bindings");
+  json_builder_begin_object(builder);
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    const CbAction *action = &cfg->mapping.hold_bindings[i];
+    if (action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
+      continue;
+
+    json_builder_set_member_name(builder, INPUT_NAMES[i]);
+    serialize_action(builder, action);
+  }
+  json_builder_end_object(builder);
+
+  json_builder_set_member_name(builder, "hold_delay_overrides");
+  json_builder_begin_object(builder);
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    if (!cb_mapping_config_has_hold_delay_override(&cfg->mapping, (CbInputId)i))
+      continue;
+
+    json_builder_set_member_name(builder, INPUT_NAMES[i]);
+    json_builder_add_double_value(builder, cfg->mapping.hold_delay_overrides_ms[i]);
   }
   json_builder_end_object(builder);
 
@@ -791,6 +1199,173 @@ json_object_get_safe_object(JsonObject *obj, const char *member)
   return json_node_get_object(node);
 }
 
+static JsonArray *
+json_object_get_safe_array(JsonObject *obj, const char *member)
+{
+  if (!json_object_has_member(obj, member))
+    return NULL;
+
+  JsonNode *node = json_object_get_member(obj, member);
+  if (node == NULL || !JSON_NODE_HOLDS_ARRAY(node))
+    return NULL;
+
+  return json_node_get_array(node);
+}
+
+static bool
+deserialize_action(JsonObject *act_obj, CbAction *out_action)
+{
+  if (act_obj == NULL || out_action == NULL)
+    return false;
+
+  CbActionMode action_mode = CB_ACTION_MODE_DEFAULT;
+  const char *mode_str = json_object_get_safe_string(act_obj, "mode");
+  if (mode_str != NULL) {
+    action_mode_from_string(mode_str, &action_mode);
+  } else {
+    /* Backwards compatibility with legacy "no_repeat": true */
+    bool legacy_no_repeat = false;
+    if (json_object_get_safe_bool(act_obj, "no_repeat", &legacy_no_repeat) &&
+        legacy_no_repeat) {
+      action_mode = CB_ACTION_MODE_SINGLE_TAP;
+    }
+  }
+
+  const char *type_str = json_object_get_safe_string(act_obj, "type");
+  CbAction act = cb_action_none();
+
+  if (g_strcmp0(type_str, "key") == 0) {
+    const char *code_str = json_object_get_safe_string(act_obj, "code");
+    uint32_t code = 0;
+    if (!cb_keycode_from_name(code_str, &code) || !cb_keycode_is_valid_key(code))
+      return false;
+    act = cb_action_key(code);
+  } else if (g_strcmp0(type_str, "mouse_button") == 0) {
+    const char *code_str = json_object_get_safe_string(act_obj, "code");
+    uint32_t code = 0;
+    if (!cb_keycode_from_name(code_str, &code) || !cb_keycode_is_valid_mouse_button(code))
+      return false;
+    act = cb_action_mouse_button(code);
+  } else if (g_strcmp0(type_str, "scroll") == 0) {
+    const char *dir_str = json_object_get_safe_string(act_obj, "direction");
+    CbScrollDir dir;
+    if (!scroll_dir_from_string(dir_str, &dir))
+      return false;
+    act = cb_action_scroll(dir);
+  } else if (g_strcmp0(type_str, "combo") == 0) {
+    JsonArray *arr = json_object_get_safe_array(act_obj, "items");
+    if (arr == NULL)
+      return false;
+
+    guint len = json_array_get_length(arr);
+    if (len == 0 || len > CB_COMBO_MAX_ITEMS)
+      return false;
+
+    CbComboItem items[CB_COMBO_MAX_ITEMS];
+    for (guint i = 0; i < len; i++) {
+      JsonNode *elem = json_array_get_element(arr, i);
+      if (elem == NULL || !JSON_NODE_HOLDS_OBJECT(elem))
+        return false;
+
+      JsonObject *item_obj = json_node_get_object(elem);
+      const char *it_type = json_object_get_safe_string(item_obj, "type");
+      const char *code_str = json_object_get_safe_string(item_obj, "code");
+      uint32_t code = 0;
+      if (!cb_keycode_from_name(code_str, &code))
+        return false;
+
+      if (g_strcmp0(it_type, "key") == 0) {
+        if (!cb_keycode_is_valid_key(code))
+          return false;
+        items[i].kind = CB_COMBO_ITEM_KEY;
+        items[i].code = code;
+      } else if (g_strcmp0(it_type, "mouse_button") == 0) {
+        if (!cb_keycode_is_valid_mouse_button(code))
+          return false;
+        items[i].kind = CB_COMBO_ITEM_MOUSE_BUTTON;
+        items[i].code = code;
+      } else {
+        return false;
+      }
+    }
+    act = cb_action_combo(items, len);
+  } else if (g_strcmp0(type_str, "macro") == 0) {
+    JsonArray *arr = json_object_get_safe_array(act_obj, "steps");
+    if (arr == NULL)
+      return false;
+
+    guint len = json_array_get_length(arr);
+    if (len == 0 || len > CB_MACRO_MAX_STEPS)
+      return false;
+
+    CbMacroStep steps[CB_MACRO_MAX_STEPS];
+    for (guint i = 0; i < len; i++) {
+      JsonNode *elem = json_array_get_element(arr, i);
+      if (elem == NULL || !JSON_NODE_HOLDS_OBJECT(elem))
+        return false;
+
+      JsonObject *st_obj = json_node_get_object(elem);
+      const char *st_type_str = json_object_get_safe_string(st_obj, "type");
+      CbMacroStepType st_type;
+      if (!macro_step_type_from_string(st_type_str, &st_type))
+        return false;
+
+      switch (st_type) {
+        case CB_MACRO_STEP_KEY_TAP:
+        case CB_MACRO_STEP_KEY_DOWN:
+        case CB_MACRO_STEP_KEY_UP: {
+          const char *code_str = json_object_get_safe_string(st_obj, "code");
+          uint32_t code = 0;
+          if (!cb_keycode_from_name(code_str, &code) || !cb_keycode_is_valid_key(code))
+            return false;
+          steps[i] = cb_macro_step_key(st_type, code);
+          break;
+        }
+        case CB_MACRO_STEP_MOUSE_TAP:
+        case CB_MACRO_STEP_MOUSE_DOWN:
+        case CB_MACRO_STEP_MOUSE_UP: {
+          const char *code_str = json_object_get_safe_string(st_obj, "code");
+          uint32_t code = 0;
+          if (!cb_keycode_from_name(code_str, &code) || !cb_keycode_is_valid_mouse_button(code))
+            return false;
+          steps[i] = cb_macro_step_mouse(st_type, code);
+          break;
+        }
+        case CB_MACRO_STEP_SCROLL: {
+          const char *dir_str = json_object_get_safe_string(st_obj, "direction");
+          CbScrollDir dir;
+          if (!scroll_dir_from_string(dir_str, &dir))
+            return false;
+          steps[i] = cb_macro_step_scroll(dir);
+          break;
+        }
+        case CB_MACRO_STEP_DELAY: {
+          double ms = 0.0;
+          if (!json_object_get_safe_double(st_obj, "ms", &ms))
+            return false;
+          double rounded = round(ms);
+          if (rounded < 1.0 || rounded > (double)CB_MACRO_STEP_DELAY_MAX_MS)
+            return false;
+          steps[i] = cb_macro_step_delay((uint16_t)rounded);
+          break;
+        }
+        default:
+          return false;
+      }
+    }
+    act = cb_action_macro(steps, len);
+  } else {
+    return false;
+  }
+
+  act.mode = action_mode;
+  if (!cb_action_is_valid(&act))
+    return false;
+
+  *out_action = act;
+  return true;
+}
+
 static void
 deserialize_stick(JsonObject *sticks_obj, const char *member, CbStickConfig *stick)
 {
@@ -858,6 +1433,8 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
       cb_mapping_config_set_scroll_rate(&tmp->mapping, val);
     if (json_object_get_safe_double(mapping_obj, "scroll_repeat_delay_ms", &val))
       cb_mapping_config_set_scroll_repeat_delay_ms(&tmp->mapping, val);
+    if (json_object_get_safe_double(mapping_obj, "hold_delay_ms", &val))
+      cb_mapping_config_set_global_hold_delay_ms(&tmp->mapping, val);
 
     JsonObject *sticks_obj = json_object_get_safe_object(mapping_obj, "sticks");
     if (sticks_obj != NULL) {
@@ -875,49 +1452,42 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
           continue;
 
         JsonObject *act_obj = json_object_get_safe_object(bindings_obj, input_name);
-        if (act_obj == NULL)
+        CbAction act;
+        if (deserialize_action(act_obj, &act))
+          cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
+      }
+    }
+
+    JsonObject *hold_bindings_obj = json_object_get_safe_object(mapping_obj, "hold_bindings");
+    if (hold_bindings_obj != NULL) {
+      g_autoptr(GList) members = json_object_get_members(hold_bindings_obj);
+      for (GList *l = members; l != NULL; l = l->next) {
+        const char *input_name = (const char *)l->data;
+        CbInputId input_id;
+        if (!cb_input_id_from_string(input_name, &input_id))
           continue;
 
-        CbActionMode action_mode = CB_ACTION_MODE_DEFAULT;
-        const char *mode_str = json_object_get_safe_string(act_obj, "mode");
-        if (mode_str != NULL) {
-          action_mode_from_string(mode_str, &action_mode);
-        } else {
-          /* Backwards compatibility with legacy "no_repeat": true */
-          bool legacy_no_repeat = false;
-          if (json_object_get_safe_bool(act_obj, "no_repeat", &legacy_no_repeat) &&
-              legacy_no_repeat) {
-            action_mode = CB_ACTION_MODE_SINGLE_TAP;
-          }
-        }
+        JsonObject *act_obj = json_object_get_safe_object(hold_bindings_obj, input_name);
+        CbAction act;
+        if (deserialize_action(act_obj, &act))
+          cb_mapping_config_set_hold_binding(&tmp->mapping, input_id, act);
+      }
+    }
 
-        const char *type_str = json_object_get_safe_string(act_obj, "type");
-        if (g_strcmp0(type_str, "key") == 0) {
-          const char *code_str = json_object_get_safe_string(act_obj, "code");
-          uint32_t code = 0;
-          if (cb_keycode_from_name(code_str, &code) &&
-              cb_keycode_is_valid_key(code)) {
-            CbAction act = cb_action_key(code);
-            act.mode = action_mode;
-            cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
-          }
-        } else if (g_strcmp0(type_str, "mouse_button") == 0) {
-          const char *code_str = json_object_get_safe_string(act_obj, "code");
-          uint32_t code = 0;
-          if (cb_keycode_from_name(code_str, &code) &&
-              cb_keycode_is_valid_mouse_button(code)) {
-            CbAction act = cb_action_mouse_button(code);
-            act.mode = action_mode;
-            cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
-          }
-        } else if (g_strcmp0(type_str, "scroll") == 0) {
-          const char *dir_str = json_object_get_safe_string(act_obj, "direction");
-          CbScrollDir dir;
-          if (scroll_dir_from_string(dir_str, &dir)) {
-            CbAction act = cb_action_scroll(dir);
-            act.mode = action_mode;
-            cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
-          }
+    JsonObject *hold_overrides_obj =
+      json_object_get_safe_object(mapping_obj, "hold_delay_overrides");
+    if (hold_overrides_obj != NULL) {
+      g_autoptr(GList) members = json_object_get_members(hold_overrides_obj);
+      for (GList *l = members; l != NULL; l = l->next) {
+        const char *input_name = (const char *)l->data;
+        CbInputId input_id;
+        if (!cb_input_id_from_string(input_name, &input_id))
+          continue;
+
+        double ov_ms = 0.0;
+        if (json_object_get_safe_double(hold_overrides_obj, input_name, &ov_ms) &&
+            ov_ms > 0.0) {
+          cb_mapping_config_set_hold_delay_override_ms(&tmp->mapping, input_id, ov_ms);
         }
       }
     }

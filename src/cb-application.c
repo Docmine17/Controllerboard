@@ -83,6 +83,7 @@ on_translation_tick(gpointer user_data)
   self->last_tick_us = now_us;
 
   cb_translator_tick(&self->translator, dt_sec, &self->config->mapping);
+  sync_latched_ui(self);
   return G_SOURCE_CONTINUE;
 }
 
@@ -455,6 +456,14 @@ cb_application_set_translation_paused(CbApplication *self, bool paused)
     cb_translator_sync_without_emitting(&self->translator, &self->processed_state);
     start_tick_timer(self);
   }
+}
+
+void
+cb_application_release_all_inputs(CbApplication *self)
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+  cb_translator_release_all(&self->translator);
+  sync_latched_ui(self);
 }
 
 void

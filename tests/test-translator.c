@@ -23,7 +23,7 @@ typedef struct {
 } MockEvent;
 
 typedef struct {
-  MockEvent events[64];
+  MockEvent events[256];
   size_t count;
 } MockRecorder;
 
@@ -481,6 +481,402 @@ test_release_all_and_sync_without_emitting(void)
   g_assert_cmpuint(rec.count, ==, 4);
 }
 
+static void
+test_long_press_and_hold_delay(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  /* Set scroll_rate = 0 to prove Long Press never breaks when scroll repeat is off */
+  cb_mapping_config_set_scroll_rate(&mapping, 0.0);
+  cb_mapping_config_set_global_hold_delay_ms(&mapping, 300.0);
+
+  /* NORTH: Press = E, Hold = Tab */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_NORTH, cb_action_key(KEY_E)));
+  g_assert_true(cb_mapping_config_set_hold_binding(&mapping, CB_INPUT_NORTH, cb_action_key(KEY_TAB)));
+
+  /* EAST: Press = none, Hold = Esc (custom override 150 ms) */
+  g_assert_true(cb_mapping_config_set_hold_binding(&mapping, CB_INPUT_EAST, cb_action_key(KEY_ESC)));
+  cb_mapping_config_set_hold_delay_override_ms(&mapping, CB_INPUT_EAST, 150.0);
+
+  /* WEST: Press = Scroll Up (DEFAULT), Hold = Toggle Tab (override 100 ms) */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_WEST, cb_action_scroll(CB_SCROLL_UP)));
+  CbAction hold_toggle = cb_action_key(KEY_TAB);
+  hold_toggle.mode = CB_ACTION_MODE_TOGGLE;
+  g_assert_true(cb_mapping_config_set_hold_binding(&mapping, CB_INPUT_WEST, hold_toggle));
+  cb_mapping_config_set_hold_delay_override_ms(&mapping, CB_INPUT_WEST, 100.0);
+
+  /* SOUTH: Press = none, Hold = Single Tap Space (override 100 ms) */
+  CbAction hold_tap = cb_action_key(KEY_SPACE);
+  hold_tap.mode = CB_ACTION_MODE_SINGLE_TAP;
+  g_assert_true(cb_mapping_config_set_hold_binding(&mapping, CB_INPUT_SOUTH, hold_tap));
+  cb_mapping_config_set_hold_delay_override_ms(&mapping, CB_INPUT_SOUTH, 100.0);
+
+  CbProcessedInputState st = {0};
+
+  /* 1. Short press on NORTH (< 300 ms): emits nothing on press, fires E pulse on release */
+  st.active[CB_INPUT_NORTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 0);
+  cb_translator_tick(&tr, 0.05, &mapping);
+  cb_translator_tick(&tr, 0.05, &mapping); /* 100 ms */
+  g_assert_cmpuint(rec.count, ==, 0);
+
+  st.active[CB_INPUT_NORTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_E);
+  g_assert_true(rec.events[0].pressed);
+
+  /* 25 ms pulse finishes cleanly */
+  cb_translator_tick(&tr, 0.025, &mapping);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_E);
+  g_assert_false(rec.events[1].pressed);
+
+  /* 2. Long press on NORTH (>= 300 ms): fires TAB on expiry, releases on physical release */
+  st.active[CB_INPUT_NORTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  for (int i = 0; i < 5; i++)
+    cb_translator_tick(&tr, 0.05, &mapping); /* 250 ms */
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  cb_translator_tick(&tr, 0.05, &mapping); /* 300 ms -> TAB down */
+  g_assert_cmpuint(rec.count, ==, 3);
+  g_assert_cmpuint(rec.events[2].code, ==, KEY_TAB);
+  g_assert_true(rec.events[2].pressed);
+
+  st.active[CB_INPUT_NORTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_cmpuint(rec.events[3].code, ==, KEY_TAB);
+  g_assert_false(rec.events[3].pressed);
+
+  /* 3. Hold-only on EAST (150 ms override): short tap emits nothing; hold emits Esc */
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.05, &mapping);
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 4);
+
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  for (int i = 0; i < 3; i++)
+    cb_translator_tick(&tr, 0.05, &mapping); /* 150 ms */
+  g_assert_cmpuint(rec.count, ==, 5);
+  g_assert_cmpuint(rec.events[4].code, ==, KEY_ESC);
+  g_assert_true(rec.events[4].pressed);
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 6);
+  g_assert_false(rec.events[5].pressed);
+
+  /* 4. Short-press SCROLL (DEFAULT) with Hold set must emit 1 step and NEVER repeat */
+  cb_mapping_config_set_scroll_rate(&mapping, 20.0);
+  cb_mapping_config_set_scroll_repeat_delay_ms(&mapping, 0.0);
+  st.active[CB_INPUT_WEST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.05, &mapping);
+  st.active[CB_INPUT_WEST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 7);
+  g_assert_cmpint(rec.events[6].kind, ==, MOCK_EV_SCROLL);
+  for (int i = 0; i < 6; i++)
+    cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 7); /* Did NOT repeat! */
+
+  /* 5. Hold TOGGLE on WEST latches after 100 ms and unlatches on next press */
+  bool latched[CB_INPUT_COUNT] = {0};
+  st.active[CB_INPUT_WEST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.05, &mapping);
+  cb_translator_tick(&tr, 0.05, &mapping); /* 100 ms -> latched TAB down */
+  g_assert_cmpuint(rec.count, ==, 8);
+  g_assert_cmpuint(rec.events[7].code, ==, KEY_TAB);
+  g_assert_true(rec.events[7].pressed);
+  cb_translator_get_latched(&tr, latched);
+  g_assert_true(latched[CB_INPUT_WEST]);
+
+  st.active[CB_INPUT_WEST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 8); /* Still latched */
+
+  st.active[CB_INPUT_WEST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 9);
+  g_assert_false(rec.events[8].pressed);
+  cb_translator_get_latched(&tr, latched);
+  g_assert_false(latched[CB_INPUT_WEST]);
+  st.active[CB_INPUT_WEST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+
+  /* 6. Hold SINGLE_TAP expiring on a 50 ms tick MUST NOT expire in the same tick! */
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.05, &mapping);
+  cb_translator_tick(&tr, 0.05, &mapping); /* 100 ms -> Space DOWN only, NOT up yet */
+  g_assert_cmpuint(rec.count, ==, 10);
+  g_assert_cmpuint(rec.events[9].code, ==, KEY_SPACE);
+  g_assert_true(rec.events[9].pressed);
+
+  cb_translator_tick(&tr, 0.025, &mapping); /* Next tick expires 25 ms pulse -> Space UP */
+  g_assert_cmpuint(rec.count, ==, 11);
+  g_assert_cmpuint(rec.events[10].code, ==, KEY_SPACE);
+  g_assert_false(rec.events[10].pressed);
+}
+
+static void
+test_combo_lifo_and_refcounting(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+
+  /* Mixed combo: LShift + LMB on SOUTH */
+  const CbComboItem shift_lmb[] = {
+    { CB_COMBO_ITEM_KEY, KEY_LEFTSHIFT },
+    { CB_COMBO_ITEM_MOUSE_BUTTON, BTN_LEFT },
+  };
+  g_assert_true(cb_mapping_config_set_binding(
+    &mapping, CB_INPUT_SOUTH, cb_action_combo(shift_lmb, G_N_ELEMENTS(shift_lmb))));
+  /* Separate LShift on L1 to test cross-slot refcounting */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_L1, cb_action_key(KEY_LEFTSHIFT)));
+
+  CbProcessedInputState st = {0};
+
+  /* Press SOUTH -> LShift down, then LMB down */
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_KEY);
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_LEFTSHIFT);
+  g_assert_true(rec.events[0].pressed);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_MOUSE_BTN);
+  g_assert_cmpuint(rec.events[1].code, ==, BTN_LEFT);
+  g_assert_true(rec.events[1].pressed);
+
+  /* Release SOUTH -> true cross-device LIFO: LMB up BEFORE LShift up */
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_cmpint(rec.events[2].kind, ==, MOCK_EV_MOUSE_BTN);
+  g_assert_cmpuint(rec.events[2].code, ==, BTN_LEFT);
+  g_assert_false(rec.events[2].pressed);
+  g_assert_cmpint(rec.events[3].kind, ==, MOCK_EV_KEY);
+  g_assert_cmpuint(rec.events[3].code, ==, KEY_LEFTSHIFT);
+  g_assert_false(rec.events[3].pressed);
+
+  /* Shared refcount: hold L1 (LShift), press & release SOUTH (LShift+LMB) ->
+   * LMB releases, LShift stays held until L1 releases. */
+  st.active[CB_INPUT_L1] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 5); /* LShift down */
+
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 6); /* Only LMB down (LShift already down) */
+  g_assert_cmpint(rec.events[5].kind, ==, MOCK_EV_MOUSE_BTN);
+
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 7); /* Only LMB up (LShift still held by L1) */
+  g_assert_cmpint(rec.events[6].kind, ==, MOCK_EV_MOUSE_BTN);
+  g_assert_false(rec.events[6].pressed);
+
+  st.active[CB_INPUT_L1] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 8); /* LShift up */
+  g_assert_cmpint(rec.events[7].kind, ==, MOCK_EV_KEY);
+  g_assert_false(rec.events[7].pressed);
+}
+
+static void
+test_macro_runner_and_safety(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  /* scroll_rate = 0 must NOT block macros */
+  cb_mapping_config_set_scroll_rate(&mapping, 0.0);
+
+  /* 1. SINGLE_TAP macro: KEY_TAP E -> DELAY 50 -> MOUSE_TAP LMB -> SCROLL UP */
+  const CbMacroStep seq[] = {
+    cb_macro_step_key(CB_MACRO_STEP_KEY_TAP, KEY_E),
+    cb_macro_step_delay(50),
+    cb_macro_step_mouse(CB_MACRO_STEP_MOUSE_TAP, BTN_LEFT),
+    cb_macro_step_scroll(CB_SCROLL_UP),
+  };
+  CbAction m_tap = cb_action_macro(seq, G_N_ELEMENTS(seq));
+  m_tap.mode = CB_ACTION_MODE_SINGLE_TAP;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_NORTH, m_tap));
+
+  /* 2. DEFAULT looping macro with dangling KEY_DOWN (no KEY_UP!) + duplicate KEY_DOWN */
+  const CbMacroStep hold_seq[] = {
+    cb_macro_step_key(CB_MACRO_STEP_KEY_DOWN, KEY_LEFTSHIFT),
+    cb_macro_step_key(CB_MACRO_STEP_KEY_DOWN, KEY_LEFTSHIFT), /* idempotent */
+    cb_macro_step_key(CB_MACRO_STEP_KEY_TAP, KEY_A),
+  };
+  CbAction m_hold = cb_action_macro(hold_seq, G_N_ELEMENTS(hold_seq));
+  m_hold.mode = CB_ACTION_MODE_DEFAULT;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, m_hold));
+
+  /* 3. 0 ms looping macro: [SCROLL_DOWN] must NOT flood on press */
+  const CbMacroStep zero_seq[] = { cb_macro_step_scroll(CB_SCROLL_DOWN) };
+  CbAction m_zero = cb_action_macro(zero_seq, G_N_ELEMENTS(zero_seq));
+  m_zero.mode = CB_ACTION_MODE_TOGGLE;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_EAST, m_zero));
+
+  /* 4. Macro with stray KEY_UP(KEY_SPACE) while L1 holds KEY_SPACE */
+  const CbMacroStep stray_seq[] = { cb_macro_step_key(CB_MACRO_STEP_KEY_UP, KEY_SPACE) };
+  CbAction m_stray = cb_action_macro(stray_seq, G_N_ELEMENTS(stray_seq));
+  m_stray.mode = CB_ACTION_MODE_SINGLE_TAP;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_WEST, m_stray));
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_L1, cb_action_key(KEY_SPACE)));
+
+  CbProcessedInputState st = {0};
+
+  /* Press & immediately release NORTH (SINGLE_TAP macro survives early release) */
+  st.active[CB_INPUT_NORTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1); /* KEY_E down immediately */
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_E);
+  g_assert_true(rec.events[0].pressed);
+
+  st.active[CB_INPUT_NORTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1); /* Still running! */
+
+  cb_translator_tick(&tr, 0.025, &mapping); /* 25 ms -> KEY_E up, enters DELAY 50 ms */
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_false(rec.events[1].pressed);
+
+  cb_translator_tick(&tr, 0.050, &mapping); /* 50 ms delay ends -> LMB down */
+  g_assert_cmpuint(rec.count, ==, 3);
+  g_assert_cmpint(rec.events[2].kind, ==, MOCK_EV_MOUSE_BTN);
+  g_assert_true(rec.events[2].pressed);
+
+  cb_translator_tick(&tr, 0.025, &mapping); /* 25 ms -> LMB up + immediate SCROLL UP */
+  g_assert_cmpuint(rec.count, ==, 5);
+  g_assert_cmpint(rec.events[3].kind, ==, MOCK_EV_MOUSE_BTN);
+  g_assert_false(rec.events[3].pressed);
+  g_assert_cmpint(rec.events[4].kind, ==, MOCK_EV_SCROLL);
+
+  /* Subsequent ticks emit nothing (one-shot finished) */
+  cb_translator_tick(&tr, 0.050, &mapping);
+  g_assert_cmpuint(rec.count, ==, 5);
+
+  /* DEFAULT looping macro on SOUTH: releases dangling LSHIFT at cycle end & on release */
+  rec.count = 0;
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  /* LShift down ONCE (deduplicated) + A down */
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_LEFTSHIFT);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_A);
+
+  /* Abort mid-cycle by releasing SOUTH -> LIFO release A then LShift */
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_cmpuint(rec.events[2].code, ==, KEY_A);
+  g_assert_false(rec.events[2].pressed);
+  g_assert_cmpuint(rec.events[3].code, ==, KEY_LEFTSHIFT);
+  g_assert_false(rec.events[3].pressed);
+
+  /* 0 ms TOGGLE macro on EAST: 1 scroll on press, 1 more after 25 ms cooldown, stops on 2nd press */
+  rec.count = 0;
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1); /* No flood! */
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+
+  cb_translator_tick(&tr, 0.010, &mapping);
+  g_assert_cmpuint(rec.count, ==, 1); /* Cooldown active */
+  cb_translator_tick(&tr, 0.015, &mapping); /* 25 ms reached -> 2nd cycle fires once */
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st); /* Unlatches */
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.050, &mapping);
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  /* Stray KEY_UP in WEST macro must NOT release KEY_SPACE held by L1 */
+  rec.count = 0;
+  st.active[CB_INPUT_L1] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  st.active[CB_INPUT_WEST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1); /* KEY_SPACE still held by L1! */
+
+  st.active[CB_INPUT_L1] = false;
+  st.active[CB_INPUT_WEST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_SPACE);
+  g_assert_false(rec.events[1].pressed);
+}
+
+static void
+test_stick_mode_switch_cancels_hold_and_latch(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_LSTICK_UP, cb_action_key(KEY_W)));
+  g_assert_true(cb_mapping_config_set_hold_binding(&mapping, CB_INPUT_LSTICK_UP, cb_action_key(KEY_LEFTSHIFT)));
+
+  CbAction toggle_s = cb_action_key(KEY_S);
+  toggle_s.mode = CB_ACTION_MODE_TOGGLE;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_LSTICK_DOWN, toggle_s));
+
+  CbProcessedInputState st = {0};
+  /* Enter hold_wait on LSTICK_UP and latch Toggle on LSTICK_DOWN */
+  st.active[CB_INPUT_LSTICK_UP] = true;
+  st.active[CB_INPUT_LSTICK_DOWN] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1); /* KEY_S down (latched) */
+
+  st.active[CB_INPUT_LSTICK_DOWN] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  /* Switch Left Stick to Mouse mode -> cancels hold_wait WITHOUT firing stray KEY_W
+   * and immediately releases latched KEY_S! */
+  g_assert_true(cb_mapping_config_set_stick_mode(&mapping, CB_STICK_LEFT, CB_STICK_MODE_MOUSE));
+  st.active[CB_INPUT_LSTICK_UP] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpuint(rec.events[1].code, ==, KEY_S);
+  g_assert_false(rec.events[1].pressed);
+
+  bool latched[CB_INPUT_COUNT] = {0};
+  cb_translator_get_latched(&tr, latched);
+  g_assert_false(latched[CB_INPUT_LSTICK_DOWN]);
+
+  /* Ticking further emits nothing */
+  for (int i = 0; i < 10; i++)
+    cb_translator_tick(&tr, 0.05, &mapping);
+  g_assert_cmpuint(rec.count, ==, 2);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -494,6 +890,10 @@ main(int argc, char *argv[])
   g_test_add_func("/translator/no_repeat_single_tap_pulse", test_no_repeat_single_tap_pulse);
   g_test_add_func("/translator/toggle_latch_mode", test_toggle_latch_mode);
   g_test_add_func("/translator/release_all_and_sync_without_emitting", test_release_all_and_sync_without_emitting);
+  g_test_add_func("/translator/long_press_and_hold_delay", test_long_press_and_hold_delay);
+  g_test_add_func("/translator/combo_lifo_and_refcounting", test_combo_lifo_and_refcounting);
+  g_test_add_func("/translator/macro_runner_and_safety", test_macro_runner_and_safety);
+  g_test_add_func("/translator/stick_mode_switch_cancels_hold_and_latch", test_stick_mode_switch_cancels_hold_and_latch);
 
   return g_test_run();
 }

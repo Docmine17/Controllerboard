@@ -4,6 +4,7 @@
 #include "cb-config.h"
 #include "cb-controller-view.h"
 #include "cb-stick-dialog.h"
+#include "cb-ui-helpers.h"
 
 #include <math.h>
 #include <string.h>
@@ -174,22 +175,12 @@ present_tracked_dialog(CbWindow *self,
 }
 
 static void
-on_binding_action_selected(CbBindingDialog *dialog,
-                           const CbAction *action,
-                           gpointer user_data)
+on_binding_dialog_changed(CbBindingDialog *dialog G_GNUC_UNUSED,
+                          gpointer user_data)
 {
   CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL || action == NULL)
-    return;
-
-  CbInputId input_id = cb_binding_dialog_get_input_id(dialog);
-  if (action->type == CB_ACTION_NONE)
-    cb_mapping_config_clear_binding(&self->config->mapping, input_id);
-  else
-    cb_mapping_config_set_binding(&self->config->mapping, input_id, *action);
-
+  mark_config_dirty(self);
   refresh_mapping_ui(self);
-  save_config_or_toast(self, false);
 }
 
 static void
@@ -224,14 +215,12 @@ on_controller_input_clicked(CbControllerView *view G_GNUC_UNUSED,
   if (self->config == NULL || self->active_dialog != NULL)
     return;
 
-  const CbAction *cur = cb_mapping_config_get_binding(&self->config->mapping,
-                                                      (CbInputId)input_id);
   AdwDialog *dialog = cb_binding_dialog_new(self->active_layout,
                                             (CbInputId)input_id,
-                                            cur);
+                                            &self->config->mapping);
   g_signal_connect_object(dialog,
-                          "action-selected",
-                          G_CALLBACK(on_binding_action_selected),
+                          "changed",
+                          G_CALLBACK(on_binding_dialog_changed),
                           self,
                           0);
   /* Pause live injection while binding dialog is open to prevent stray keypresses */
@@ -264,6 +253,7 @@ typedef struct {
   AdwSpinRow *trigger_row;
   AdwSpinRow *scroll_delay_row;
   AdwSpinRow *scroll_row;
+  AdwSpinRow *hold_delay_row;
 } SettingsDialogData;
 
 static void
@@ -316,6 +306,20 @@ on_settings_scroll_changed(GObject *object,
 }
 
 static void
+on_settings_hold_delay_changed(GObject *object,
+                               GParamSpec *pspec G_GNUC_UNUSED,
+                               gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  if (self->config == NULL)
+    return;
+
+  double delay_ms = adw_spin_row_get_value(ADW_SPIN_ROW(object));
+  cb_mapping_config_set_global_hold_delay_ms(&self->config->mapping, delay_ms);
+  mark_config_dirty(self);
+}
+
+static void
 on_settings_dialog_closed(AdwDialog *dialog G_GNUC_UNUSED, gpointer user_data)
 {
   SettingsDialogData *data = user_data;
@@ -325,6 +329,8 @@ on_settings_dialog_closed(AdwDialog *dialog G_GNUC_UNUSED, gpointer user_data)
     adw_spin_row_update(data->scroll_delay_row);
   if (data->scroll_row != NULL)
     adw_spin_row_update(data->scroll_row);
+  if (data->hold_delay_row != NULL)
+    adw_spin_row_update(data->hold_delay_row);
 }
 
 static void
@@ -351,6 +357,10 @@ on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
                               "How far to pull L2/R2 before activating their binding");
   adw_spin_row_set_value(ADW_SPIN_ROW(trigger_row),
                          round(self->config->mapping.trigger_threshold * 100.0));
+  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(trigger_row),
+                                  round(CB_TRIGGER_THRESHOLD_DEFAULT * 100.0),
+                                  0.5,
+                                  "Reset to default (35%)");
 
   GtkWidget *scroll_delay_row = adw_spin_row_new_with_range(
     CB_SCROLL_DELAY_MIN, CB_SCROLL_DELAY_MAX, 20.0);
@@ -360,6 +370,10 @@ on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
                               "Wait before repeating a held scroll button");
   adw_spin_row_set_value(ADW_SPIN_ROW(scroll_delay_row),
                          round(self->config->mapping.scroll_repeat_delay_ms));
+  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(scroll_delay_row),
+                                  CB_SCROLL_DELAY_DEFAULT,
+                                  0.5,
+                                  "Reset to default (280 ms)");
 
   GtkWidget *scroll_row = adw_spin_row_new_with_range(
     CB_SCROLL_RATE_MIN, CB_SCROLL_RATE_MAX, 1.0);
@@ -369,10 +383,28 @@ on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
                               "Speed when holding a scroll-mapped button (0 = disabled)");
   adw_spin_row_set_value(ADW_SPIN_ROW(scroll_row),
                          round(self->config->mapping.scroll_rate));
+  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(scroll_row),
+                                  CB_SCROLL_RATE_DEFAULT,
+                                  0.5,
+                                  "Reset to default (12 ticks/s)");
+
+  GtkWidget *hold_delay_row = adw_spin_row_new_with_range(
+    CB_HOLD_DELAY_MIN, CB_HOLD_DELAY_MAX, 25.0);
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(hold_delay_row),
+                                "Long Press Delay (ms)");
+  adw_action_row_set_subtitle(ADW_ACTION_ROW(hold_delay_row),
+                              "Default hold duration before triggering a Long Press action");
+  adw_spin_row_set_value(ADW_SPIN_ROW(hold_delay_row),
+                         round(self->config->mapping.hold_delay_ms));
+  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(hold_delay_row),
+                                  CB_HOLD_DELAY_DEFAULT,
+                                  0.5,
+                                  "Reset to default (350 ms)");
 
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), trigger_row);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), scroll_delay_row);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), scroll_row);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), hold_delay_row);
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
   adw_preferences_dialog_add(ADW_PREFERENCES_DIALOG(dialog),
                              ADW_PREFERENCES_PAGE(page));
@@ -383,12 +415,15 @@ on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
                           G_CALLBACK(on_settings_scroll_delay_changed), self, 0);
   g_signal_connect_object(scroll_row, "notify::value",
                           G_CALLBACK(on_settings_scroll_changed), self, 0);
+  g_signal_connect_object(hold_delay_row, "notify::value",
+                          G_CALLBACK(on_settings_hold_delay_changed), self, 0);
 
   SettingsDialogData *sdata = g_new0(SettingsDialogData, 1);
   sdata->window = self;
   sdata->trigger_row = ADW_SPIN_ROW(trigger_row);
   sdata->scroll_delay_row = ADW_SPIN_ROW(scroll_delay_row);
   sdata->scroll_row = ADW_SPIN_ROW(scroll_row);
+  sdata->hold_delay_row = ADW_SPIN_ROW(hold_delay_row);
   g_signal_connect_data(dialog,
                         "closed",
                         G_CALLBACK(on_settings_dialog_closed),
@@ -405,6 +440,10 @@ on_reset_confirmed(AdwAlertDialog *dialog G_GNUC_UNUSED, gpointer user_data)
   CbWindow *self = CB_WINDOW(user_data);
   if (self->config == NULL)
     return;
+
+  CbApplication *app = get_cb_app(self);
+  if (app != NULL)
+    cb_application_release_all_inputs(app);
 
   /* Resets mapping only — portal_restore_token is preserved */
   cb_mapping_config_reset(&self->config->mapping);
