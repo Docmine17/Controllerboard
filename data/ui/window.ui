@@ -15,11 +15,10 @@
         <child type="top">
           <object class="AdwHeaderBar">
             <child type="start">
-              <object class="GtkDropDown" id="controller_dropdown">
-                <property name="visible">false</property>
-                <property name="tooltip-text">Select active controller</property>
+              <object class="GtkDropDown" id="profile_dropdown">
+                <property name="tooltip-text">Select active profile</property>
                 <style>
-                  <class name="controller-dropdown"/>
+                  <class name="profile-dropdown"/>
                 </style>
               </object>
             </child>
@@ -103,7 +102,7 @@
   <menu id="primary_menu">
     <section>
       <item>
-        <attribute name="label">Input Settings…</attribute>
+        <attribute name="label">Settings</attribute>
         <attribute name="action">win.settings</attribute>
       </item>
       <item>

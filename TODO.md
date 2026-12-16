@@ -66,6 +66,21 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 - [x] Run ASAN/LSAN/UBSAN memory and undefined-behavior checks across all test suites
 - [x] Bump version to `1.1.0`, update `metainfo.xml.in` and `README.md`, build Flatpak bundle, push tag `v1.1.0`, publish Gitea/GitHub releases, and close Issue #3
 
-## Deferred Backlog
-- [ ] Multiple named mapping profiles (create, switch, duplicate, delete)
-- [ ] Optional Background portal / minimize-to-tray support
+## Phase 12 (1.2.0) — Named Profiles, UI Reorganization & Unified Settings Dialog
+- [x] Extend `CbAppConfig` with named profiles (`CbProfile`), active profile persistence (v2 JSON with automatic v1 migration), single-profile JSON import/export, and app-level `run_in_background` setting
+- [x] Move Profile selector (`GtkDropDown`, switch-only) to the left of `AdwHeaderBar` and move Controller selector (`GtkDropDown`) below the controller diagram between the grips
+- [x] Rename menu entry to **Settings** (`Ctrl+,`) and implement single-page `CbSettingsDialog` (`AdwPreferencesDialog` without tabs) with **Profiles** management (New, Duplicate, Rename, Import, Export, Delete) and active-profile **Input** thresholds
+
+## Phase 13 (1.2.0) — Background Portal (`org.freedesktop.portal.Background`)
+- [x] Implement `org.freedesktop.portal.Background` integration (`RequestBackground` + `SetStatus` showing live active/idle status and profile name)
+- [x] Add **General → Run in Background** switch in `CbSettingsDialog` and intercept window `close-request` to keep translating while hidden (with `Quit` / `Ctrl+Q` exiting cleanly and re-activation restoring the window)
+
+## Phase 14 (1.2.0) — CLI Control & Per-Game Wrapper Mode
+- [x] Enable `G_APPLICATION_HANDLES_COMMAND_LINE` for single-instance remote CLI commands (`--profile`, `--enable`, `--disable`, `--toggle`, `--background`, `--list-profiles`, `--status`, `--quit`)
+- [x] Implement native wrapper command (`controllerboard run [--profile <name>] -- <command...>`) saving/restoring previous profile & translation state around game execution
+- [x] Add per-profile **Copy Launch Command** action in Settings auto-detecting Flatpak vs native installs
+
+## Phase 15 (1.2.0) — Verification, Polish & Release 1.2.0
+- [x] End-to-end live verification on Arch Linux / KDE Wayland (native + Flatpak: profiles CRUD/import/export, bottom controller selector across all 4 layouts, Background Portal, CLI & game wrapper)
+- [x] Run ASAN/LSAN/UBSAN checks across all test suites
+- [x] Bump version to `1.2.0`, update `metainfo.xml.in` and `README.md`, build `.flatpak` bundle, push tag `v1.2.0`, publish Gitea/GitHub releases, and close Gitea Project 1.2.0 + issues `#4`, `#5`, `#13`, `#15`, `#17`

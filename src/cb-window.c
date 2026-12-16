@@ -5,6 +5,7 @@
 #include "cb-controller-view.h"
 #include "cb-extra-buttons-dialog.h"
 #include "cb-sensors-dialog.h"
+#include "cb-settings-dialog.h"
 #include "cb-stick-dialog.h"
 #include "cb-ui-helpers.h"
 
@@ -22,14 +23,18 @@ struct _CbWindow {
 
   gulong controllers_changed_id;
   gulong active_changed_id;
+  gulong profile_dropdown_selected_id;
   gulong dropdown_selected_id;
+  gulong overlay_position_id;
   gulong switch_state_set_id;
   gulong input_clicked_id;
   gulong stick_clicked_id;
 
   GArray *dropdown_ids; /* element-type: uint32_t */
+  bool updating_profile_dropdown;
   bool updating_dropdown;
   bool syncing_switch;
+  bool closing_to_background;
 
   /* Active modal dialog tracking (prevents stacking & closes on disconnect/switch) */
   AdwDialog *active_dialog;
@@ -43,7 +48,7 @@ struct _CbWindow {
   bool last_latched_state[CB_INPUT_COUNT];
 
   /* Template children */
-  GtkDropDown *controller_dropdown;
+  GtkDropDown *profile_dropdown;
   AdwWindowTitle *window_title;
   GtkLabel *portal_badge;
   GtkSwitch *enable_switch;
@@ -51,8 +56,10 @@ struct _CbWindow {
   GtkStack *main_stack;
   GtkBox *canvas_container;
 
-  /* Interactive SVG controller view + compact bottom action pills */
+  /* Interactive SVG controller view + overlaid controller selector + bottom action pills */
+  GtkOverlay *canvas_overlay;
   CbControllerView *controller_view;
+  GtkDropDown *controller_dropdown;
   GtkButton *lstick_mode_btn;
   GtkButton *rstick_mode_btn;
   GtkButton *extra_buttons_btn;
@@ -107,15 +114,22 @@ input_has_any_binding(const CbMappingConfig *mapping, CbInputId id)
          (h != NULL && h->type != CB_ACTION_NONE);
 }
 
+static CbMappingConfig *
+get_active_mapping(CbWindow *self)
+{
+  if (self->config == NULL)
+    return NULL;
+  return cb_app_config_get_active_mapping(self->config);
+}
+
 static void
 update_stick_bar(CbWindow *self)
 {
-  if (self->config == NULL ||
+  const CbMappingConfig *m = get_active_mapping(self);
+  if (m == NULL ||
       self->lstick_mode_btn == NULL ||
       self->rstick_mode_btn == NULL)
     return;
-
-  const CbMappingConfig *m = &self->config->mapping;
   bool l_mouse = (m->sticks[CB_STICK_LEFT].mode == CB_STICK_MODE_MOUSE);
   bool r_mouse = (m->sticks[CB_STICK_RIGHT].mode == CB_STICK_MODE_MOUSE);
 
@@ -330,12 +344,13 @@ on_nested_input_selected(AdwDialog *parent G_GNUC_UNUSED,
                          gpointer user_data)
 {
   CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL || self->nested_binding_dialog != NULL)
+  CbMappingConfig *mapping = get_active_mapping(self);
+  if (mapping == NULL || self->nested_binding_dialog != NULL)
     return;
 
   AdwDialog *dialog = cb_binding_dialog_new(self->active_layout,
                                             (CbInputId)input_id,
-                                            &self->config->mapping);
+                                            mapping);
   self->nested_binding_dialog = dialog;
   sync_translation_pause(self);
 
@@ -371,10 +386,11 @@ on_sensors_dialog_changed(CbSensorsDialog *dialog G_GNUC_UNUSED, gpointer user_d
 static void
 open_stick_dialog(CbWindow *self, CbStickId stick)
 {
-  if (self->config == NULL || self->active_dialog != NULL)
+  CbMappingConfig *mapping = get_active_mapping(self);
+  if (mapping == NULL || self->active_dialog != NULL)
     return;
 
-  AdwDialog *dialog = cb_stick_dialog_new(stick, &self->config->mapping);
+  AdwDialog *dialog = cb_stick_dialog_new(stick, mapping);
   g_signal_connect_object(dialog,
                           "changed",
                           G_CALLBACK(on_stick_dialog_changed),
@@ -386,14 +402,15 @@ open_stick_dialog(CbWindow *self, CbStickId stick)
 static void
 open_extra_buttons_dialog(CbWindow *self)
 {
-  if (self->config == NULL ||
+  CbMappingConfig *mapping = get_active_mapping(self);
+  if (mapping == NULL ||
       self->active_dialog != NULL ||
       !cb_gamepad_capabilities_has_extra_buttons(&self->active_caps))
     return;
 
   AdwDialog *dialog = cb_extra_buttons_dialog_new(self->active_layout,
                                                   &self->active_caps,
-                                                  &self->config->mapping);
+                                                  mapping);
   g_signal_connect_object(dialog,
                           "input-selected",
                           G_CALLBACK(on_nested_input_selected),
@@ -406,14 +423,15 @@ open_extra_buttons_dialog(CbWindow *self)
 static void
 open_sensors_dialog(CbWindow *self)
 {
-  if (self->config == NULL ||
+  CbMappingConfig *mapping = get_active_mapping(self);
+  if (mapping == NULL ||
       self->active_dialog != NULL ||
       !cb_gamepad_capabilities_has_sensors_or_touchpad(&self->active_caps))
     return;
 
   AdwDialog *dialog = cb_sensors_dialog_new(self->active_layout,
                                             &self->active_caps,
-                                            &self->config->mapping);
+                                            mapping);
   g_signal_connect_object(dialog,
                           "changed",
                           G_CALLBACK(on_sensors_dialog_changed),
@@ -434,12 +452,13 @@ on_controller_input_clicked(CbControllerView *view G_GNUC_UNUSED,
                             gpointer user_data)
 {
   CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL || self->active_dialog != NULL)
+  CbMappingConfig *mapping = get_active_mapping(self);
+  if (mapping == NULL || self->active_dialog != NULL)
     return;
 
   AdwDialog *dialog = cb_binding_dialog_new(self->active_layout,
                                             (CbInputId)input_id,
-                                            &self->config->mapping);
+                                            mapping);
   g_signal_connect_object(dialog,
                           "changed",
                           G_CALLBACK(on_binding_dialog_changed),
@@ -482,208 +501,43 @@ on_sensors_btn_clicked(GtkButton *button G_GNUC_UNUSED, gpointer user_data)
   open_sensors_dialog(CB_WINDOW(user_data));
 }
 
-typedef struct {
-  CbWindow *window;
-  AdwSpinRow *trigger_row;
-  AdwSpinRow *scroll_delay_row;
-  AdwSpinRow *scroll_row;
-  AdwSpinRow *hold_delay_row;
-} SettingsDialogData;
-
-static void
-settings_dialog_data_free(gpointer data, GClosure *closure G_GNUC_UNUSED)
-{
-  g_free(data);
-}
-
-static void
-on_settings_trigger_changed(GObject *object,
-                            GParamSpec *pspec G_GNUC_UNUSED,
-                            gpointer user_data)
-{
-  CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL)
-    return;
-
-  double pct = adw_spin_row_get_value(ADW_SPIN_ROW(object));
-  cb_mapping_config_set_trigger_threshold(&self->config->mapping, pct / 100.0);
-  mark_config_dirty(self);
-  refresh_mapping_ui(self);
-}
-
-static void
-on_settings_scroll_delay_changed(GObject *object,
-                                 GParamSpec *pspec G_GNUC_UNUSED,
-                                 gpointer user_data)
-{
-  CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL)
-    return;
-
-  double delay_ms = adw_spin_row_get_value(ADW_SPIN_ROW(object));
-  cb_mapping_config_set_scroll_repeat_delay_ms(&self->config->mapping, delay_ms);
-  mark_config_dirty(self);
-}
-
-static void
-on_settings_scroll_changed(GObject *object,
-                           GParamSpec *pspec G_GNUC_UNUSED,
-                           gpointer user_data)
-{
-  CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL)
-    return;
-
-  double rate = adw_spin_row_get_value(ADW_SPIN_ROW(object));
-  cb_mapping_config_set_scroll_rate(&self->config->mapping, rate);
-  mark_config_dirty(self);
-}
-
-static void
-on_settings_hold_delay_changed(GObject *object,
-                               GParamSpec *pspec G_GNUC_UNUSED,
-                               gpointer user_data)
-{
-  CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL)
-    return;
-
-  double delay_ms = adw_spin_row_get_value(ADW_SPIN_ROW(object));
-  cb_mapping_config_set_global_hold_delay_ms(&self->config->mapping, delay_ms);
-  mark_config_dirty(self);
-}
-
-static void
-on_settings_dialog_closed(AdwDialog *dialog G_GNUC_UNUSED, gpointer user_data)
-{
-  SettingsDialogData *data = user_data;
-  if (data->trigger_row != NULL)
-    adw_spin_row_update(data->trigger_row);
-  if (data->scroll_delay_row != NULL)
-    adw_spin_row_update(data->scroll_delay_row);
-  if (data->scroll_row != NULL)
-    adw_spin_row_update(data->scroll_row);
-  if (data->hold_delay_row != NULL)
-    adw_spin_row_update(data->hold_delay_row);
-}
-
 static void
 on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
                    GVariant *parameter G_GNUC_UNUSED,
                    gpointer user_data)
 {
   CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL || self->active_dialog != NULL)
+  CbApplication *app = get_cb_app(self);
+  if (app == NULL || self->config == NULL || self->active_dialog != NULL)
     return;
 
-  AdwDialog *dialog = adw_preferences_dialog_new();
-  adw_dialog_set_title(dialog, "Input Settings");
-
-  GtkWidget *page = adw_preferences_page_new();
-  GtkWidget *group = adw_preferences_group_new();
-  adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(group), "Global Thresholds");
-
-  GtkWidget *trigger_row = adw_spin_row_new_with_range(
-    CB_TRIGGER_THRESHOLD_MIN * 100.0, CB_TRIGGER_THRESHOLD_MAX * 100.0, 1.0);
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(trigger_row),
-                                "Trigger Threshold (%)");
-  adw_action_row_set_subtitle(ADW_ACTION_ROW(trigger_row),
-                              "How far to pull L2/R2 before activating their binding");
-  adw_spin_row_set_value(ADW_SPIN_ROW(trigger_row),
-                         round(self->config->mapping.trigger_threshold * 100.0));
-  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(trigger_row),
-                                  round(CB_TRIGGER_THRESHOLD_DEFAULT * 100.0),
-                                  0.5,
-                                  "Reset to default (35%)");
-
-  GtkWidget *scroll_delay_row = adw_spin_row_new_with_range(
-    CB_SCROLL_DELAY_MIN, CB_SCROLL_DELAY_MAX, 20.0);
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(scroll_delay_row),
-                                "Scroll Repeat Delay (ms)");
-  adw_action_row_set_subtitle(ADW_ACTION_ROW(scroll_delay_row),
-                              "Wait before repeating a held scroll button");
-  adw_spin_row_set_value(ADW_SPIN_ROW(scroll_delay_row),
-                         round(self->config->mapping.scroll_repeat_delay_ms));
-  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(scroll_delay_row),
-                                  CB_SCROLL_DELAY_DEFAULT,
-                                  0.5,
-                                  "Reset to default (280 ms)");
-
-  GtkWidget *scroll_row = adw_spin_row_new_with_range(
-    CB_SCROLL_RATE_MIN, CB_SCROLL_RATE_MAX, 1.0);
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(scroll_row),
-                                "Scroll Repeat Rate (ticks/s)");
-  adw_action_row_set_subtitle(ADW_ACTION_ROW(scroll_row),
-                              "Speed when holding a scroll-mapped button (0 = disabled)");
-  adw_spin_row_set_value(ADW_SPIN_ROW(scroll_row),
-                         round(self->config->mapping.scroll_rate));
-  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(scroll_row),
-                                  CB_SCROLL_RATE_DEFAULT,
-                                  0.5,
-                                  "Reset to default (12 ticks/s)");
-
-  GtkWidget *hold_delay_row = adw_spin_row_new_with_range(
-    CB_HOLD_DELAY_MIN, CB_HOLD_DELAY_MAX, 25.0);
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(hold_delay_row),
-                                "Long Press Delay (ms)");
-  adw_action_row_set_subtitle(ADW_ACTION_ROW(hold_delay_row),
-                              "Default hold duration before triggering a Long Press action");
-  adw_spin_row_set_value(ADW_SPIN_ROW(hold_delay_row),
-                         round(self->config->mapping.hold_delay_ms));
-  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(hold_delay_row),
-                                  CB_HOLD_DELAY_DEFAULT,
-                                  0.5,
-                                  "Reset to default (350 ms)");
-
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), trigger_row);
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), scroll_delay_row);
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), scroll_row);
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), hold_delay_row);
-  adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
-  adw_preferences_dialog_add(ADW_PREFERENCES_DIALOG(dialog),
-                             ADW_PREFERENCES_PAGE(page));
-
-  g_signal_connect_object(trigger_row, "notify::value",
-                          G_CALLBACK(on_settings_trigger_changed), self, 0);
-  g_signal_connect_object(scroll_delay_row, "notify::value",
-                          G_CALLBACK(on_settings_scroll_delay_changed), self, 0);
-  g_signal_connect_object(scroll_row, "notify::value",
-                          G_CALLBACK(on_settings_scroll_changed), self, 0);
-  g_signal_connect_object(hold_delay_row, "notify::value",
-                          G_CALLBACK(on_settings_hold_delay_changed), self, 0);
-
-  SettingsDialogData *sdata = g_new0(SettingsDialogData, 1);
-  sdata->window = self;
-  sdata->trigger_row = ADW_SPIN_ROW(trigger_row);
-  sdata->scroll_delay_row = ADW_SPIN_ROW(scroll_delay_row);
-  sdata->scroll_row = ADW_SPIN_ROW(scroll_row);
-  sdata->hold_delay_row = ADW_SPIN_ROW(hold_delay_row);
-  g_signal_connect_data(dialog,
-                        "closed",
-                        G_CALLBACK(on_settings_dialog_closed),
-                        sdata,
-                        settings_dialog_data_free,
-                        0);
-
+  AdwDialog *dialog = cb_settings_dialog_new(app);
   present_tracked_dialog(self, dialog, false, false, false);
 }
 
 static void
-on_reset_confirmed(AdwAlertDialog *dialog G_GNUC_UNUSED, gpointer user_data)
+on_reset_confirmed(AdwAlertDialog *dialog G_GNUC_UNUSED,
+                   const char *response G_GNUC_UNUSED,
+                   gpointer user_data)
 {
   CbWindow *self = CB_WINDOW(user_data);
-  if (self->config == NULL)
+  CbMappingConfig *mapping = get_active_mapping(self);
+  if (mapping == NULL)
     return;
 
   CbApplication *app = get_cb_app(self);
   if (app != NULL)
     cb_application_release_all_inputs(app);
 
-  /* Resets mapping only — portal_restore_token is preserved */
-  cb_mapping_config_reset(&self->config->mapping);
+  /* Resets active profile's mapping only — other profiles & portal token are preserved */
+  cb_mapping_config_reset(mapping);
   refresh_mapping_ui(self);
   save_config_or_toast(self, false);
-  cb_window_add_toast(self, "Mappings reset to defaults");
+
+  const char *prof_name = cb_app_config_get_active_profile_name(self->config);
+  g_autofree char *msg = g_strdup_printf("Reset mappings for \"%s\"",
+                                         prof_name ? prof_name : CB_PROFILE_DEFAULT_NAME);
+  cb_window_add_toast(self, msg);
 }
 
 static void
@@ -695,10 +549,15 @@ on_reset_mappings_action(GSimpleAction *action G_GNUC_UNUSED,
   if (self->config == NULL || self->active_dialog != NULL)
     return;
 
+  const char *prof_name = cb_app_config_get_active_profile_name(self->config);
+  g_autofree char *heading = g_strdup_printf("Reset Mappings for \"%s\"?",
+                                             prof_name ? prof_name : CB_PROFILE_DEFAULT_NAME);
+
   AdwDialog *dialog = adw_alert_dialog_new(
-    "Reset All Mappings?",
+    heading,
     "All button, extra button, trigger, scroll, analog stick, and motion/touchpad "
-    "settings will be reset. Your desktop portal authorization will be kept.");
+    "settings in this profile will be reset. Other profiles and your desktop portal "
+    "authorization will be kept.");
 
   adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog),
                                  "cancel", "Cancel",
@@ -874,6 +733,101 @@ on_active_changed(CbGamepadManager *manager G_GNUC_UNUSED, gpointer user_data)
 }
 
 static void
+sync_profiles_dropdown(CbWindow *self)
+{
+  if (self->config == NULL || self->profile_dropdown == NULL)
+    return;
+
+  self->updating_profile_dropdown = true;
+
+  g_autoptr(GtkStringList) model = gtk_string_list_new(NULL);
+  size_t count = cb_app_config_get_profile_count(self->config);
+  for (size_t i = 0; i < count; i++) {
+    const char *name = cb_app_config_get_profile_name(self->config, i);
+    gtk_string_list_append(model, name ? name : CB_PROFILE_DEFAULT_NAME);
+  }
+
+  gtk_drop_down_set_model(self->profile_dropdown, G_LIST_MODEL(model));
+  if (count > 0) {
+    size_t active_idx = cb_app_config_get_active_profile_index(self->config);
+    gtk_drop_down_set_selected(self->profile_dropdown, (guint)active_idx);
+  }
+
+  self->updating_profile_dropdown = false;
+}
+
+static void
+on_profile_dropdown_selected(GObject *object G_GNUC_UNUSED,
+                             GParamSpec *pspec G_GNUC_UNUSED,
+                             gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  if (self->updating_profile_dropdown || self->config == NULL)
+    return;
+
+  guint selected = gtk_drop_down_get_selected(self->profile_dropdown);
+  if (selected == GTK_INVALID_LIST_POSITION ||
+      selected >= cb_app_config_get_profile_count(self->config))
+    return;
+
+  CbApplication *app = get_cb_app(self);
+  if (app == NULL)
+    return;
+
+  g_autoptr(GError) error = NULL;
+  if (!cb_application_select_profile_index(app, (size_t)selected, &error)) {
+    cb_window_add_toast(self, error ? error->message : "Failed to switch profile");
+    sync_profiles_dropdown(self);
+  }
+}
+
+static gboolean
+on_canvas_overlay_get_child_position(GtkOverlay *overlay,
+                                     GtkWidget *widget,
+                                     GdkRectangle *allocation,
+                                     gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  if (widget != GTK_WIDGET(self->controller_dropdown) || self->controller_view == NULL)
+    return FALSE;
+
+  graphene_rect_t slot;
+  if (!cb_controller_view_get_grip_slot_rect(self->controller_view, &slot))
+    return FALSE;
+
+  int min_w = 0, nat_w = 0;
+  int min_h = 0, nat_h = 0;
+  gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, &min_w, &nat_w, NULL, NULL);
+  gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, -1, &min_h, &nat_h, NULL, NULL);
+
+  int overlay_w = gtk_widget_get_width(GTK_WIDGET(overlay));
+  int overlay_h = gtk_widget_get_height(GTK_WIDGET(overlay));
+
+  int max_slot_w = MAX(min_w, (int)floor(slot.size.width));
+  int target_w = CLAMP(nat_w, min_w, max_slot_w);
+  int target_h = MAX(min_h, nat_h);
+
+  int x = (int)round(slot.origin.x + (slot.size.width - (double)target_w) * 0.5);
+  int y = (int)round(slot.origin.y + (slot.size.height - (double)target_h) * 0.5);
+
+  if (overlay_w > target_w + 8)
+    x = CLAMP(x, 4, overlay_w - target_w - 4);
+  else
+    x = MAX(0, (overlay_w - target_w) / 2);
+
+  if (overlay_h > target_h + 8)
+    y = CLAMP(y, 4, overlay_h - target_h - 4);
+  else
+    y = MAX(0, (overlay_h - target_h) / 2);
+
+  allocation->x = x;
+  allocation->y = y;
+  allocation->width = target_w;
+  allocation->height = target_h;
+  return TRUE;
+}
+
+static void
 on_dropdown_selected(GObject *object G_GNUC_UNUSED,
                      GParamSpec *pspec G_GNUC_UNUSED,
                      gpointer user_data)
@@ -908,8 +862,18 @@ cb_window_dispose(GObject *object)
     self->controller_view = NULL;
   }
 
-  if (self->controller_dropdown != NULL)
+  if (self->profile_dropdown != NULL)
+    g_clear_signal_handler(&self->profile_dropdown_selected_id, self->profile_dropdown);
+
+  if (self->controller_dropdown != NULL) {
     g_clear_signal_handler(&self->dropdown_selected_id, self->controller_dropdown);
+    self->controller_dropdown = NULL;
+  }
+
+  if (self->canvas_overlay != NULL) {
+    g_clear_signal_handler(&self->overlay_position_id, self->canvas_overlay);
+    self->canvas_overlay = NULL;
+  }
 
   if (self->enable_switch != NULL)
     g_clear_signal_handler(&self->switch_state_set_id, self->enable_switch);
@@ -930,18 +894,132 @@ cb_window_dispose(GObject *object)
 }
 
 static void
+hide_to_background(CbWindow *self)
+{
+  CbApplication *app = get_cb_app(self);
+
+  /* 1. Clear tracked dialog flags synchronously before hiding so animations
+   * paused by unmapping can never leave translation paused or sensors active. */
+  self->nested_binding_dialog = NULL;
+  self->active_dialog = NULL;
+  self->active_dialog_requires_controller = false;
+  self->active_dialog_pauses_translation = false;
+  self->active_dialog_uses_sensor_preview = false;
+
+  if (app != NULL) {
+    cb_application_set_sensor_preview_active(app, false);
+    cb_application_set_translation_paused(app, false);
+  }
+
+  /* 2. Snapshot and force-close every open AdwDialog top-down (Settings, About, alerts, etc.) */
+  g_autoptr(GListModel) model =
+    adw_application_window_get_dialogs(ADW_APPLICATION_WINDOW(self));
+  if (model != NULL) {
+    guint n = g_list_model_get_n_items(model);
+    g_autoptr(GPtrArray) snapshot = g_ptr_array_new_with_free_func(g_object_unref);
+    for (guint i = 0; i < n; i++) {
+      gpointer item = g_list_model_get_item(model, i);
+      if (item != NULL)
+        g_ptr_array_add(snapshot, item);
+    }
+    for (guint i = snapshot->len; i > 0; i--) {
+      AdwDialog *dlg = ADW_DIALOG(g_ptr_array_index(snapshot, i - 1));
+      adw_dialog_force_close(dlg);
+    }
+  }
+
+  /* 3. Synchronously flush any pending config edits */
+  save_config_or_toast(self, true);
+
+  /* 4. Hold application and hide window */
+  if (app != NULL)
+    cb_application_enter_background(app);
+  gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
+}
+
+static void
+weak_ref_free(gpointer data)
+{
+  GWeakRef *ref = data;
+  if (ref == NULL)
+    return;
+  g_weak_ref_clear(ref);
+  g_free(ref);
+}
+
+static void
+on_close_bg_verified(CbBackgroundPortal *portal G_GNUC_UNUSED,
+                     CbBgRequestResult result,
+                     const char *message,
+                     gpointer user_data)
+{
+  GWeakRef *ref = user_data;
+  g_autoptr(CbWindow) self = g_weak_ref_get(ref);
+  if (self == NULL)
+    return;
+
+  self->closing_to_background = false;
+
+  if (result == CB_BG_RESULT_GRANTED || result == CB_BG_RESULT_UNAVAILABLE_FALLBACK) {
+    hide_to_background(self);
+  } else {
+    cb_window_sync_settings_dialog(self);
+    cb_window_add_toast(self,
+                        (message != NULL && *message != '\0')
+                          ? message
+                          : "Background permission was denied");
+  }
+}
+
+static gboolean
+cb_window_close_request(GtkWindow *window)
+{
+  CbWindow *self = CB_WINDOW(window);
+  if (self->config == NULL || !self->config->run_in_background)
+    return FALSE;
+
+  CbApplication *app = get_cb_app(self);
+  if (app == NULL)
+    return FALSE;
+
+  if (self->closing_to_background)
+    return TRUE;
+
+  /* Inside Flatpak, verify/refresh Background Portal permission while the
+   * window is still mapped so the compositor doesn't kill the sandboxed app. */
+  if (cb_background_portal_is_sandboxed() &&
+      !cb_application_is_background_verified(app)) {
+    self->closing_to_background = true;
+    GWeakRef *ref = g_new0(GWeakRef, 1);
+    g_weak_ref_init(ref, self);
+    cb_application_request_run_in_background(app,
+                                             true,
+                                             window,
+                                             on_close_bg_verified,
+                                             ref,
+                                             weak_ref_free);
+    return TRUE;
+  }
+
+  hide_to_background(self);
+  return TRUE;
+}
+
+static void
 cb_window_class_init(CbWindowClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS(klass);
   GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
+  GtkWindowClass *window_class = GTK_WINDOW_CLASS(klass);
 
   object_class->dispose = cb_window_dispose;
+  window_class->close_request = cb_window_close_request;
 
   gtk_widget_class_set_template_from_resource(
     widget_class,
     CB_RESOURCE_PATH "/ui/window.ui");
 
-  gtk_widget_class_bind_template_child(widget_class, CbWindow, controller_dropdown);
+  gtk_widget_class_bind_template_child(widget_class, CbWindow, profile_dropdown);
   gtk_widget_class_bind_template_child(widget_class, CbWindow, window_title);
   gtk_widget_class_bind_template_child(widget_class, CbWindow, portal_badge);
   gtk_widget_class_bind_template_child(widget_class, CbWindow, enable_switch);
@@ -963,15 +1041,17 @@ cb_window_init(CbWindow *self)
 
   self->dropdown_ids = g_array_new(FALSE, FALSE, sizeof(uint32_t));
 
-  g_autoptr(GtkListItemFactory) factory = gtk_signal_list_item_factory_new();
-  g_signal_connect(factory, "setup", G_CALLBACK(on_dropdown_factory_setup), NULL);
-  g_signal_connect(factory, "bind", G_CALLBACK(on_dropdown_factory_bind), NULL);
-  gtk_drop_down_set_factory(self->controller_dropdown, factory);
+  g_autoptr(GtkListItemFactory) profile_factory = gtk_signal_list_item_factory_new();
+  g_signal_connect(profile_factory, "setup", G_CALLBACK(on_dropdown_factory_setup), NULL);
+  g_signal_connect(profile_factory, "bind", G_CALLBACK(on_dropdown_factory_bind), NULL);
+  gtk_drop_down_set_factory(self->profile_dropdown, profile_factory);
 
-  self->dropdown_selected_id = g_signal_connect(self->controller_dropdown,
-                                                "notify::selected",
-                                                G_CALLBACK(on_dropdown_selected),
-                                                self);
+  self->profile_dropdown_selected_id =
+    g_signal_connect(self->profile_dropdown,
+                     "notify::selected",
+                     G_CALLBACK(on_profile_dropdown_selected),
+                     self);
+
   self->switch_state_set_id = g_signal_connect(self->enable_switch,
                                                "state-set",
                                                G_CALLBACK(on_enable_switch_state_set),
@@ -987,7 +1067,37 @@ cb_window_init(CbWindow *self)
                                             "stick-clicked",
                                             G_CALLBACK(on_controller_stick_clicked),
                                             self);
-  gtk_box_append(self->canvas_container, view);
+
+  /* Overlay the controller selector inside the open cavity between the controller grips */
+  GtkWidget *overlay = gtk_overlay_new();
+  gtk_widget_set_hexpand(overlay, TRUE);
+  gtk_widget_set_vexpand(overlay, TRUE);
+  gtk_overlay_set_child(GTK_OVERLAY(overlay), view);
+  self->canvas_overlay = GTK_OVERLAY(overlay);
+
+  GtkWidget *ctrl_dd = gtk_drop_down_new(NULL, NULL);
+  gtk_widget_set_visible(ctrl_dd, FALSE);
+  gtk_widget_set_tooltip_text(ctrl_dd, "Select active controller");
+  gtk_widget_add_css_class(ctrl_dd, "controller-dropdown");
+
+  g_autoptr(GtkListItemFactory) ctrl_factory = gtk_signal_list_item_factory_new();
+  g_signal_connect(ctrl_factory, "setup", G_CALLBACK(on_dropdown_factory_setup), NULL);
+  g_signal_connect(ctrl_factory, "bind", G_CALLBACK(on_dropdown_factory_bind), NULL);
+  gtk_drop_down_set_factory(GTK_DROP_DOWN(ctrl_dd), ctrl_factory);
+
+  self->controller_dropdown = GTK_DROP_DOWN(ctrl_dd);
+  self->dropdown_selected_id = g_signal_connect(self->controller_dropdown,
+                                                "notify::selected",
+                                                G_CALLBACK(on_dropdown_selected),
+                                                self);
+  gtk_overlay_add_overlay(self->canvas_overlay, ctrl_dd);
+  self->overlay_position_id =
+    g_signal_connect(self->canvas_overlay,
+                     "get-child-position",
+                     G_CALLBACK(on_canvas_overlay_get_child_position),
+                     self);
+
+  gtk_box_append(self->canvas_container, overlay);
 
   /* Compact wrapping bottom bar for whole-stick mode & dynamic extra/sensor controls */
   GtkWidget *stick_bar = adw_wrap_box_new();
@@ -1043,8 +1153,10 @@ cb_window_new(AdwApplication *app,
   self->config = config;
 
   if (self->controller_view != NULL && config != NULL)
-    cb_controller_view_set_mapping(self->controller_view, &config->mapping);
+    cb_controller_view_set_mapping(self->controller_view,
+                                   cb_app_config_get_active_mapping(config));
 
+  sync_profiles_dropdown(self);
   update_stick_bar(self);
 
   if (gamepad_manager != NULL) {
@@ -1173,6 +1285,35 @@ cb_window_set_latched_state(CbWindow *self,
 }
 
 void
+cb_window_sync_profiles(CbWindow *self, bool active_mapping_replaced)
+{
+  g_return_if_fail(CB_IS_WINDOW(self));
+
+  sync_profiles_dropdown(self);
+
+  if (active_mapping_replaced) {
+    /* Close controller/mapping dialogs holding pointers to the previous profile */
+    close_controller_dialogs(self);
+
+    if (self->controller_view != NULL)
+      cb_controller_view_set_mapping(self->controller_view, get_active_mapping(self));
+
+    update_stick_bar(self);
+  }
+
+  if (self->active_dialog != NULL && CB_IS_SETTINGS_DIALOG(self->active_dialog))
+    cb_settings_dialog_sync(CB_SETTINGS_DIALOG(self->active_dialog));
+}
+
+void
+cb_window_sync_settings_dialog(CbWindow *self)
+{
+  g_return_if_fail(CB_IS_WINDOW(self));
+  if (self->active_dialog != NULL && CB_IS_SETTINGS_DIALOG(self->active_dialog))
+    cb_settings_dialog_sync(CB_SETTINGS_DIALOG(self->active_dialog));
+}
+
+void
 cb_window_show_page(CbWindow *self, const char *page_name)
 {
   g_return_if_fail(CB_IS_WINDOW(self));
@@ -1185,7 +1326,9 @@ cb_window_add_toast(CbWindow *self, const char *title)
 {
   g_return_if_fail(CB_IS_WINDOW(self));
   g_return_if_fail(title != NULL);
-  adw_toast_overlay_add_toast(self->toast_overlay, adw_toast_new(title));
+  AdwToast *toast = adw_toast_new(title);
+  adw_toast_set_use_markup(toast, FALSE);
+  adw_toast_overlay_add_toast(self->toast_overlay, toast);
 }
 
 GtkBox *
@@ -1193,6 +1336,13 @@ cb_window_get_canvas_container(CbWindow *self)
 {
   g_return_val_if_fail(CB_IS_WINDOW(self), NULL);
   return self->canvas_container;
+}
+
+GtkDropDown *
+cb_window_get_profile_dropdown(CbWindow *self)
+{
+  g_return_val_if_fail(CB_IS_WINDOW(self), NULL);
+  return self->profile_dropdown;
 }
 
 GtkDropDown *

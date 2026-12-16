@@ -760,21 +760,26 @@ begin_portal_start(CbPortalBackend *self)
 #ifdef GDK_WINDOWING_WAYLAND
   GtkWindow *parent = g_weak_ref_get(&self->parent_window_ref);
   if (parent != NULL) {
-    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(parent));
-    if (surface != NULL && GDK_IS_WAYLAND_TOPLEVEL(surface)) {
-      AsyncCtx *ctx = async_ctx_new(self);
-      g_weak_ref_set(&ctx->toplevel_ref, surface);
-      gboolean started = gdk_wayland_toplevel_export_handle(
-        GDK_TOPLEVEL(surface),
-        on_wayland_handle_exported,
-        ctx,
-        async_ctx_free);
-      g_object_unref(parent);
-      if (started)
+    if (gtk_widget_get_mapped(GTK_WIDGET(parent))) {
+      GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(parent));
+      if (surface != NULL &&
+          GDK_IS_WAYLAND_TOPLEVEL(surface) &&
+          !gdk_surface_is_destroyed(surface)) {
+        AsyncCtx *ctx = async_ctx_new(self);
+        g_weak_ref_set(&ctx->toplevel_ref, surface);
+        gboolean started = gdk_wayland_toplevel_export_handle(
+          GDK_TOPLEVEL(surface),
+          on_wayland_handle_exported,
+          ctx,
+          async_ctx_free);
+        g_object_unref(parent);
+        if (started)
+          return;
+        /* GTK4 does NOT invoke destroy_func when export_handle returns FALSE */
+        async_ctx_free(ctx);
+        call_portal_start_with_parent(self, "");
         return;
-      /* Export failed synchronously (destroy notify already called or unused) */
-      call_portal_start_with_parent(self, "");
-      return;
+      }
     }
     g_object_unref(parent);
   }

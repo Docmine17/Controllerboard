@@ -1124,11 +1124,108 @@ cb_mapping_config_is_input_active(const CbMappingConfig *mapping,
   }
 }
 
+static void
+cb_profile_free(gpointer data)
+{
+  CbProfile *p = (CbProfile *)data;
+  if (p == NULL)
+    return;
+  g_clear_pointer(&p->name, g_free);
+  g_free(p);
+}
+
+static CbProfile *
+cb_profile_new(const char *name, const CbMappingConfig *template_mapping)
+{
+  CbProfile *p = g_new0(CbProfile, 1);
+  p->name = g_strdup(name);
+  if (template_mapping != NULL)
+    p->mapping = *template_mapping;
+  else
+    cb_mapping_config_reset(&p->mapping);
+  return p;
+}
+
+static char *
+truncate_utf8_chars(const char *str, size_t max_chars)
+{
+  if (str == NULL)
+    return g_strdup("");
+
+  glong len = g_utf8_strlen(str, -1);
+  if ((size_t)len <= max_chars)
+    return g_strdup(str);
+
+  const char *end = g_utf8_offset_to_pointer(str, (glong)max_chars);
+  return g_strndup(str, (gsize)(end - str));
+}
+
+static char *
+normalize_profile_name(const char *raw_name, bool allow_truncate)
+{
+  if (raw_name == NULL)
+    return NULL;
+
+  if (!g_utf8_validate(raw_name, -1, NULL))
+    return NULL;
+
+  g_autofree char *trimmed = g_strstrip(g_strdup(raw_name));
+  if (*trimmed == '\0')
+    return NULL;
+
+  for (const char *p = trimmed; *p != '\0'; p = g_utf8_next_char(p)) {
+    gunichar ch = g_utf8_get_char(p);
+    if (g_unichar_iscntrl(ch))
+      return NULL;
+  }
+
+  glong char_len = g_utf8_strlen(trimmed, -1);
+  if (char_len <= 0)
+    return NULL;
+
+  if ((size_t)char_len > CB_PROFILE_NAME_MAX_LEN) {
+    if (!allow_truncate)
+      return NULL;
+    g_autofree char *cut = truncate_utf8_chars(trimmed, CB_PROFILE_NAME_MAX_LEN);
+    g_strstrip(cut);
+    if (*cut == '\0')
+      return NULL;
+    return g_steal_pointer(&cut);
+  }
+
+  return g_steal_pointer(&trimmed);
+}
+
+static bool
+profile_name_exists_ci(const CbAppConfig *cfg,
+                       const char *normalized_name,
+                       ssize_t ignore_index)
+{
+  if (cfg == NULL || cfg->profiles == NULL || normalized_name == NULL)
+    return false;
+
+  g_autofree char *needle = g_utf8_casefold(normalized_name, -1);
+  for (guint i = 0; i < cfg->profiles->len; i++) {
+    if (ignore_index >= 0 && (guint)ignore_index == i)
+      continue;
+    const CbProfile *p = g_ptr_array_index(cfg->profiles, i);
+    if (p == NULL || p->name == NULL)
+      continue;
+    g_autofree char *folded = g_utf8_casefold(p->name, -1);
+    if (g_strcmp0(needle, folded) == 0)
+      return true;
+  }
+  return false;
+}
+
 CbAppConfig *
 cb_app_config_new(void)
 {
   CbAppConfig *cfg = g_new0(CbAppConfig, 1);
-  cb_mapping_config_reset(&cfg->mapping);
+  cfg->profiles = g_ptr_array_new_with_free_func(cb_profile_free);
+  g_ptr_array_add(cfg->profiles, cb_profile_new(CB_PROFILE_DEFAULT_NAME, NULL));
+  cfg->active_profile_idx = 0;
+  cfg->run_in_background = false;
   return cfg;
 }
 
@@ -1138,6 +1235,7 @@ cb_app_config_free(CbAppConfig *cfg)
   if (cfg == NULL)
     return;
 
+  g_clear_pointer(&cfg->profiles, g_ptr_array_unref);
   g_clear_pointer(&cfg->portal_restore_token, g_free);
   g_free(cfg);
 }
@@ -1150,6 +1248,342 @@ cb_app_config_set_portal_restore_token(CbAppConfig *cfg, const char *token)
   g_clear_pointer(&cfg->portal_restore_token, g_free);
   if (token != NULL && *token != '\0')
     cfg->portal_restore_token = g_strdup(token);
+}
+
+void
+cb_app_config_set_run_in_background(CbAppConfig *cfg, bool enabled)
+{
+  g_return_if_fail(cfg != NULL);
+  cfg->run_in_background = enabled;
+}
+
+CbMappingConfig *
+cb_app_config_get_active_mapping(CbAppConfig *cfg)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL && cfg->profiles->len > 0, NULL);
+  size_t idx = (cfg->active_profile_idx < cfg->profiles->len) ? cfg->active_profile_idx : 0;
+  CbProfile *p = g_ptr_array_index(cfg->profiles, (guint)idx);
+  return &p->mapping;
+}
+
+const CbMappingConfig *
+cb_app_config_get_active_mapping_const(const CbAppConfig *cfg)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL && cfg->profiles->len > 0, NULL);
+  size_t idx = (cfg->active_profile_idx < cfg->profiles->len) ? cfg->active_profile_idx : 0;
+  const CbProfile *p = g_ptr_array_index(cfg->profiles, (guint)idx);
+  return &p->mapping;
+}
+
+const CbMappingConfig *
+cb_app_config_get_profile_mapping_const(const CbAppConfig *cfg, size_t index)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, NULL);
+  if (index >= cfg->profiles->len)
+    return NULL;
+  const CbProfile *p = g_ptr_array_index(cfg->profiles, (guint)index);
+  return &p->mapping;
+}
+
+size_t
+cb_app_config_get_profile_count(const CbAppConfig *cfg)
+{
+  if (cfg == NULL || cfg->profiles == NULL)
+    return 0;
+  return cfg->profiles->len;
+}
+
+size_t
+cb_app_config_get_active_profile_index(const CbAppConfig *cfg)
+{
+  if (cfg == NULL || cfg->profiles == NULL || cfg->profiles->len == 0)
+    return 0;
+  return (cfg->active_profile_idx < cfg->profiles->len) ? cfg->active_profile_idx : 0;
+}
+
+const char *
+cb_app_config_get_profile_name(const CbAppConfig *cfg, size_t index)
+{
+  if (cfg == NULL || cfg->profiles == NULL || index >= cfg->profiles->len)
+    return NULL;
+  const CbProfile *p = g_ptr_array_index(cfg->profiles, (guint)index);
+  return p != NULL ? p->name : NULL;
+}
+
+const char *
+cb_app_config_get_active_profile_name(const CbAppConfig *cfg)
+{
+  return cb_app_config_get_profile_name(cfg, cb_app_config_get_active_profile_index(cfg));
+}
+
+bool
+cb_app_config_find_profile_by_name(const CbAppConfig *cfg,
+                                   const char *name,
+                                   size_t *out_index)
+{
+  if (cfg == NULL || cfg->profiles == NULL || name == NULL || *name == '\0')
+    return false;
+
+  if (!g_utf8_validate(name, -1, NULL))
+    return false;
+
+  /* Exact match first */
+  for (guint i = 0; i < cfg->profiles->len; i++) {
+    const CbProfile *p = g_ptr_array_index(cfg->profiles, i);
+    if (p != NULL && g_strcmp0(p->name, name) == 0) {
+      if (out_index != NULL)
+        *out_index = i;
+      return true;
+    }
+  }
+
+  /* Case-insensitive fallback */
+  g_autofree char *needle = g_utf8_casefold(name, -1);
+  for (guint i = 0; i < cfg->profiles->len; i++) {
+    const CbProfile *p = g_ptr_array_index(cfg->profiles, i);
+    if (p == NULL || p->name == NULL)
+      continue;
+    g_autofree char *folded = g_utf8_casefold(p->name, -1);
+    if (g_strcmp0(needle, folded) == 0) {
+      if (out_index != NULL)
+        *out_index = i;
+      return true;
+    }
+  }
+
+  return false;
+}
+
+bool
+cb_app_config_set_active_profile_index(CbAppConfig *cfg, size_t index)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  if (index >= cfg->profiles->len)
+    return false;
+  cfg->active_profile_idx = index;
+  return true;
+}
+
+bool
+cb_app_config_can_use_profile_name(const CbAppConfig *cfg,
+                                   const char *name,
+                                   ssize_t ignore_index)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  g_autofree char *norm = normalize_profile_name(name, false);
+  if (norm == NULL)
+    return false;
+  return !profile_name_exists_ci(cfg, norm, ignore_index);
+}
+
+bool
+cb_app_config_create_profile(CbAppConfig *cfg,
+                             const char *name,
+                             size_t *out_index)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  if (cfg->profiles->len >= CB_PROFILE_MAX_COUNT)
+    return false;
+
+  g_autofree char *norm = normalize_profile_name(name, false);
+  if (norm == NULL || profile_name_exists_ci(cfg, norm, -1))
+    return false;
+
+  g_ptr_array_add(cfg->profiles, cb_profile_new(norm, NULL));
+  if (out_index != NULL)
+    *out_index = cfg->profiles->len - 1;
+  return true;
+}
+
+bool
+cb_app_config_duplicate_profile(CbAppConfig *cfg,
+                                size_t source_index,
+                                const char *new_name,
+                                size_t *out_index)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  if (source_index >= cfg->profiles->len || cfg->profiles->len >= CB_PROFILE_MAX_COUNT)
+    return false;
+
+  const CbProfile *src = g_ptr_array_index(cfg->profiles, (guint)source_index);
+  g_autofree char *norm = NULL;
+  if (new_name != NULL && *new_name != '\0') {
+    norm = normalize_profile_name(new_name, false);
+    if (norm == NULL || profile_name_exists_ci(cfg, norm, -1))
+      return false;
+  } else {
+    norm = cb_app_config_make_unique_profile_name(cfg, src->name);
+  }
+
+  g_ptr_array_add(cfg->profiles, cb_profile_new(norm, &src->mapping));
+  if (out_index != NULL)
+    *out_index = cfg->profiles->len - 1;
+  return true;
+}
+
+bool
+cb_app_config_rename_profile(CbAppConfig *cfg,
+                             size_t index,
+                             const char *new_name)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  if (index >= cfg->profiles->len)
+    return false;
+
+  g_autofree char *norm = normalize_profile_name(new_name, false);
+  if (norm == NULL || profile_name_exists_ci(cfg, norm, (ssize_t)index))
+    return false;
+
+  CbProfile *p = g_ptr_array_index(cfg->profiles, (guint)index);
+  g_free(p->name);
+  p->name = g_steal_pointer(&norm);
+  return true;
+}
+
+bool
+cb_app_config_delete_profile(CbAppConfig *cfg, size_t index)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  if (cfg->profiles->len <= 1 || index >= cfg->profiles->len)
+    return false;
+
+  g_ptr_array_remove_index(cfg->profiles, (guint)index);
+
+  if (cfg->active_profile_idx > index)
+    cfg->active_profile_idx--;
+  else if (cfg->active_profile_idx >= cfg->profiles->len)
+    cfg->active_profile_idx = cfg->profiles->len - 1;
+
+  return true;
+}
+
+char *
+cb_app_config_make_unique_profile_name(const CbAppConfig *cfg,
+                                       const char *base_name)
+{
+  g_autofree char *base = normalize_profile_name(base_name, true);
+  if (base == NULL)
+    base = g_strdup(CB_PROFILE_DEFAULT_NAME);
+
+  if (cfg == NULL || !profile_name_exists_ci(cfg, base, -1))
+    return g_steal_pointer(&base);
+
+  for (unsigned int n = 2; n < 10000; n++) {
+    g_autofree char *suffix = g_strdup_printf(" (%u)", n);
+    size_t suffix_chars = (size_t)g_utf8_strlen(suffix, -1);
+    size_t max_base_chars = (CB_PROFILE_NAME_MAX_LEN > suffix_chars)
+                              ? (CB_PROFILE_NAME_MAX_LEN - suffix_chars)
+                              : 1;
+    g_autofree char *cut_base = truncate_utf8_chars(base, max_base_chars);
+    g_strstrip(cut_base);
+    if (*cut_base == '\0') {
+      g_free(cut_base);
+      cut_base = g_strdup("Profile");
+    }
+    g_autofree char *candidate = g_strconcat(cut_base, suffix, NULL);
+    if (!profile_name_exists_ci(cfg, candidate, -1))
+      return g_steal_pointer(&candidate);
+  }
+
+  return g_strdup("Profile");
+}
+
+char *
+cb_app_config_sanitize_export_filename(const char *profile_name)
+{
+  g_autoptr(GString) out = g_string_new(NULL);
+
+  if (profile_name != NULL && g_utf8_validate(profile_name, -1, NULL)) {
+    for (const char *p = profile_name; *p != '\0'; p = g_utf8_next_char(p)) {
+      gunichar ch = g_utf8_get_char(p);
+      if (g_unichar_iscntrl(ch))
+        continue;
+      switch (ch) {
+        case '/':
+        case '\\':
+        case ':':
+        case '*':
+        case '?':
+        case '"':
+        case '<':
+        case '>':
+        case '|':
+          g_string_append_c(out, '-');
+          break;
+        default:
+          g_string_append_unichar(out, ch);
+          break;
+      }
+    }
+  }
+
+  g_strstrip(out->str);
+  /* Strip leading dots/spaces to prevent hidden files or ".." */
+  const char *start = out->str;
+  while (*start == '.' || *start == ' ')
+    start++;
+
+  g_autofree char *stem = (*start != '\0') ? g_strdup(start) : g_strdup("profile");
+  g_strstrip(stem);
+  if (*stem == '\0') {
+    g_free(stem);
+    stem = g_strdup("profile");
+  }
+
+  return g_strconcat(stem, ".json", NULL);
+}
+
+char *
+cb_format_background_status_message(CbBgStatusKind kind,
+                                    const char *profile_name)
+{
+  const char *prefix = "Idle — ";
+  if (kind == CB_BG_STATUS_ACTIVE)
+    prefix = "Active — ";
+  else if (kind == CB_BG_STATUS_CONNECTING)
+    prefix = "Connecting — ";
+
+  g_autofree char *valid_name =
+    (profile_name != NULL && *profile_name != '\0')
+      ? g_utf8_make_valid(profile_name, -1)
+      : g_strdup(CB_PROFILE_DEFAULT_NAME);
+
+  g_autoptr(GString) clean_name = g_string_new(NULL);
+  for (const char *p = valid_name; *p != '\0'; p = g_utf8_next_char(p)) {
+    gunichar ch = g_utf8_get_char(p);
+    if (g_unichar_iscntrl(ch))
+      g_string_append_c(clean_name, ' ');
+    else
+      g_string_append_unichar(clean_name, ch);
+  }
+  g_strstrip(clean_name->str);
+
+  const char *final_name =
+    (clean_name->str[0] != '\0') ? clean_name->str : CB_PROFILE_DEFAULT_NAME;
+
+  g_autofree char *full = g_strconcat(prefix, final_name, NULL);
+
+  /* XDG Background portal SetStatus requires < 96 characters; capping at <= 95
+   * UTF-8 bytes satisfies both byte and character limits safely. */
+  const size_t max_bytes = 95;
+  if (strlen(full) <= max_bytes)
+    return g_steal_pointer(&full);
+
+  /* Reserve 3 bytes for UTF-8 ellipsis "…" (U+2026) */
+  const size_t target_bytes = max_bytes - 3;
+  const char *p = full;
+  const char *cut = full;
+  while (*p != '\0') {
+    const char *next = g_utf8_next_char(p);
+    if ((size_t)(next - full) > target_bytes)
+      break;
+    cut = next;
+    p = next;
+  }
+
+  g_autofree char *head = g_strndup(full, (gsize)(cut - full));
+  g_strchomp(head);
+  return g_strconcat(head, "…", NULL);
 }
 
 char *
@@ -1493,12 +1927,74 @@ serialize_stick(JsonBuilder *builder, const char *name, const CbStickConfig *sti
   json_builder_end_object(builder);
 }
 
+static void
+serialize_mapping_object(JsonBuilder *builder, const CbMappingConfig *mapping)
+{
+  json_builder_begin_object(builder);
+
+  json_builder_set_member_name(builder, "trigger_threshold");
+  json_builder_add_double_value(builder, mapping->trigger_threshold);
+  json_builder_set_member_name(builder, "scroll_rate");
+  json_builder_add_double_value(builder, mapping->scroll_rate);
+  json_builder_set_member_name(builder, "scroll_repeat_delay_ms");
+  json_builder_add_double_value(builder, mapping->scroll_repeat_delay_ms);
+  json_builder_set_member_name(builder, "hold_delay_ms");
+  json_builder_add_double_value(builder, mapping->hold_delay_ms);
+
+  json_builder_set_member_name(builder, "sticks");
+  json_builder_begin_object(builder);
+  serialize_stick(builder, "left", &mapping->sticks[CB_STICK_LEFT]);
+  serialize_stick(builder, "right", &mapping->sticks[CB_STICK_RIGHT]);
+  json_builder_end_object(builder);
+
+  serialize_gyro(builder, &mapping->gyro);
+  serialize_tilt(builder, &mapping->tilt);
+  serialize_touchpad(builder, &mapping->touchpad);
+
+  json_builder_set_member_name(builder, "bindings");
+  json_builder_begin_object(builder);
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    const CbAction *action = &mapping->bindings[i];
+    if (action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
+      continue;
+
+    json_builder_set_member_name(builder, INPUT_NAMES[i]);
+    serialize_action(builder, action);
+  }
+  json_builder_end_object(builder);
+
+  json_builder_set_member_name(builder, "hold_bindings");
+  json_builder_begin_object(builder);
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    const CbAction *action = &mapping->hold_bindings[i];
+    if (action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
+      continue;
+
+    json_builder_set_member_name(builder, INPUT_NAMES[i]);
+    serialize_action(builder, action);
+  }
+  json_builder_end_object(builder);
+
+  json_builder_set_member_name(builder, "hold_delay_overrides");
+  json_builder_begin_object(builder);
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    if (!cb_mapping_config_has_hold_delay_override(mapping, (CbInputId)i))
+      continue;
+
+    json_builder_set_member_name(builder, INPUT_NAMES[i]);
+    json_builder_add_double_value(builder, mapping->hold_delay_overrides_ms[i]);
+  }
+  json_builder_end_object(builder);
+
+  json_builder_end_object(builder);
+}
+
 bool
 cb_app_config_save_to_file(const CbAppConfig *cfg,
                            const char *path,
                            GError **error)
 {
-  g_return_val_if_fail(cfg != NULL, false);
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL && cfg->profiles->len > 0, false);
   g_return_val_if_fail(path != NULL && *path != '\0', false);
 
   g_autofree char *dir = g_path_get_dirname(path);
@@ -1517,7 +2013,7 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
   json_builder_set_member_name(builder, "version");
   json_builder_add_int_value(builder, CB_CONFIG_SCHEMA_VERSION);
 
-  /* Portal section (kept independent from mappings) */
+  /* Portal section (kept independent from profiles) */
   json_builder_set_member_name(builder, "portal");
   json_builder_begin_object(builder);
   json_builder_set_member_name(builder, "restore_token");
@@ -1527,65 +2023,31 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
     json_builder_add_null_value(builder);
   json_builder_end_object(builder);
 
-  /* Mapping section */
-  json_builder_set_member_name(builder, "mapping");
+  /* General app settings */
+  json_builder_set_member_name(builder, "general");
   json_builder_begin_object(builder);
-
-  json_builder_set_member_name(builder, "trigger_threshold");
-  json_builder_add_double_value(builder, cfg->mapping.trigger_threshold);
-  json_builder_set_member_name(builder, "scroll_rate");
-  json_builder_add_double_value(builder, cfg->mapping.scroll_rate);
-  json_builder_set_member_name(builder, "scroll_repeat_delay_ms");
-  json_builder_add_double_value(builder, cfg->mapping.scroll_repeat_delay_ms);
-  json_builder_set_member_name(builder, "hold_delay_ms");
-  json_builder_add_double_value(builder, cfg->mapping.hold_delay_ms);
-
-  json_builder_set_member_name(builder, "sticks");
-  json_builder_begin_object(builder);
-  serialize_stick(builder, "left", &cfg->mapping.sticks[CB_STICK_LEFT]);
-  serialize_stick(builder, "right", &cfg->mapping.sticks[CB_STICK_RIGHT]);
+  json_builder_set_member_name(builder, "run_in_background");
+  json_builder_add_boolean_value(builder, cfg->run_in_background);
   json_builder_end_object(builder);
 
-  serialize_gyro(builder, &cfg->mapping.gyro);
-  serialize_tilt(builder, &cfg->mapping.tilt);
-  serialize_touchpad(builder, &cfg->mapping.touchpad);
+  /* Named profiles */
+  const char *active_name = cb_app_config_get_active_profile_name(cfg);
+  json_builder_set_member_name(builder, "active_profile");
+  json_builder_add_string_value(builder, active_name ? active_name : CB_PROFILE_DEFAULT_NAME);
 
-  json_builder_set_member_name(builder, "bindings");
-  json_builder_begin_object(builder);
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
-    const CbAction *action = &cfg->mapping.bindings[i];
-    if (action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
-      continue;
-
-    json_builder_set_member_name(builder, INPUT_NAMES[i]);
-    serialize_action(builder, action);
+  json_builder_set_member_name(builder, "profiles");
+  json_builder_begin_array(builder);
+  for (guint i = 0; i < cfg->profiles->len; i++) {
+    const CbProfile *p = g_ptr_array_index(cfg->profiles, i);
+    json_builder_begin_object(builder);
+    json_builder_set_member_name(builder, "name");
+    json_builder_add_string_value(builder, p->name);
+    json_builder_set_member_name(builder, "mapping");
+    serialize_mapping_object(builder, &p->mapping);
+    json_builder_end_object(builder);
   }
-  json_builder_end_object(builder);
+  json_builder_end_array(builder);
 
-  json_builder_set_member_name(builder, "hold_bindings");
-  json_builder_begin_object(builder);
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
-    const CbAction *action = &cfg->mapping.hold_bindings[i];
-    if (action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
-      continue;
-
-    json_builder_set_member_name(builder, INPUT_NAMES[i]);
-    serialize_action(builder, action);
-  }
-  json_builder_end_object(builder);
-
-  json_builder_set_member_name(builder, "hold_delay_overrides");
-  json_builder_begin_object(builder);
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
-    if (!cb_mapping_config_has_hold_delay_override(&cfg->mapping, (CbInputId)i))
-      continue;
-
-    json_builder_set_member_name(builder, INPUT_NAMES[i]);
-    json_builder_add_double_value(builder, cfg->mapping.hold_delay_overrides_ms[i]);
-  }
-  json_builder_end_object(builder);
-
-  json_builder_end_object(builder); /* mapping */
   json_builder_end_object(builder); /* root */
 
   g_autoptr(JsonNode) root = json_builder_get_root(builder);
@@ -1602,6 +2064,59 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
                                   (gssize)len,
                                   G_FILE_SET_CONTENTS_CONSISTENT,
                                   0600,
+                                  error);
+}
+
+bool
+cb_app_config_export_profile_to_file(const CbAppConfig *cfg,
+                                     size_t index,
+                                     const char *path,
+                                     GError **error)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  g_return_val_if_fail(path != NULL && *path != '\0', false);
+
+  if (index >= cfg->profiles->len) {
+    g_set_error_literal(error,
+                        G_FILE_ERROR,
+                        G_FILE_ERROR_INVAL,
+                        "Profile index out of range");
+    return false;
+  }
+
+  const CbProfile *p = g_ptr_array_index(cfg->profiles, (guint)index);
+
+  g_autoptr(JsonBuilder) builder = json_builder_new();
+  json_builder_begin_object(builder);
+
+  json_builder_set_member_name(builder, "format");
+  json_builder_add_string_value(builder, CB_PROFILE_EXPORT_FORMAT);
+
+  json_builder_set_member_name(builder, "version");
+  json_builder_add_int_value(builder, CB_PROFILE_EXPORT_VERSION);
+
+  json_builder_set_member_name(builder, "name");
+  json_builder_add_string_value(builder, p->name);
+
+  json_builder_set_member_name(builder, "mapping");
+  serialize_mapping_object(builder, &p->mapping);
+
+  json_builder_end_object(builder);
+
+  g_autoptr(JsonNode) root = json_builder_get_root(builder);
+  g_autoptr(JsonGenerator) gen = json_generator_new();
+  json_generator_set_pretty(gen, TRUE);
+  json_generator_set_indent(gen, 2);
+  json_generator_set_root(gen, root);
+
+  gsize len = 0;
+  g_autofree char *data = json_generator_to_data(gen, &len);
+
+  return g_file_set_contents_full(path,
+                                  data,
+                                  (gssize)len,
+                                  G_FILE_SET_CONTENTS_CONSISTENT,
+                                  0644,
                                   error);
 }
 
@@ -1993,6 +2508,83 @@ deserialize_stick(JsonObject *sticks_obj, const char *member, CbStickConfig *sti
   cb_stick_config_normalize(stick);
 }
 
+static void
+deserialize_mapping_object(JsonObject *mapping_obj, CbMappingConfig *mapping)
+{
+  if (mapping_obj == NULL || mapping == NULL)
+    return;
+
+  double val;
+  if (json_object_get_safe_double(mapping_obj, "trigger_threshold", &val))
+    cb_mapping_config_set_trigger_threshold(mapping, val);
+  if (json_object_get_safe_double(mapping_obj, "scroll_rate", &val))
+    cb_mapping_config_set_scroll_rate(mapping, val);
+  if (json_object_get_safe_double(mapping_obj, "scroll_repeat_delay_ms", &val))
+    cb_mapping_config_set_scroll_repeat_delay_ms(mapping, val);
+  if (json_object_get_safe_double(mapping_obj, "hold_delay_ms", &val))
+    cb_mapping_config_set_global_hold_delay_ms(mapping, val);
+
+  JsonObject *sticks_obj = json_object_get_safe_object(mapping_obj, "sticks");
+  if (sticks_obj != NULL) {
+    deserialize_stick(sticks_obj, "left", &mapping->sticks[CB_STICK_LEFT]);
+    deserialize_stick(sticks_obj, "right", &mapping->sticks[CB_STICK_RIGHT]);
+  }
+
+  deserialize_gyro(mapping_obj, &mapping->gyro);
+  deserialize_tilt(mapping_obj, &mapping->tilt);
+  deserialize_touchpad(mapping_obj, &mapping->touchpad);
+
+  JsonObject *bindings_obj = json_object_get_safe_object(mapping_obj, "bindings");
+  if (bindings_obj != NULL) {
+    g_autoptr(GList) members = json_object_get_members(bindings_obj);
+    for (GList *l = members; l != NULL; l = l->next) {
+      const char *input_name = (const char *)l->data;
+      CbInputId input_id;
+      if (!cb_input_id_from_string(input_name, &input_id))
+        continue;
+
+      JsonObject *act_obj = json_object_get_safe_object(bindings_obj, input_name);
+      CbAction act;
+      if (deserialize_action(act_obj, &act))
+        cb_mapping_config_set_binding(mapping, input_id, act);
+    }
+  }
+
+  JsonObject *hold_bindings_obj = json_object_get_safe_object(mapping_obj, "hold_bindings");
+  if (hold_bindings_obj != NULL) {
+    g_autoptr(GList) members = json_object_get_members(hold_bindings_obj);
+    for (GList *l = members; l != NULL; l = l->next) {
+      const char *input_name = (const char *)l->data;
+      CbInputId input_id;
+      if (!cb_input_id_from_string(input_name, &input_id))
+        continue;
+
+      JsonObject *act_obj = json_object_get_safe_object(hold_bindings_obj, input_name);
+      CbAction act;
+      if (deserialize_action(act_obj, &act))
+        cb_mapping_config_set_hold_binding(mapping, input_id, act);
+    }
+  }
+
+  JsonObject *hold_overrides_obj =
+    json_object_get_safe_object(mapping_obj, "hold_delay_overrides");
+  if (hold_overrides_obj != NULL) {
+    g_autoptr(GList) members = json_object_get_members(hold_overrides_obj);
+    for (GList *l = members; l != NULL; l = l->next) {
+      const char *input_name = (const char *)l->data;
+      CbInputId input_id;
+      if (!cb_input_id_from_string(input_name, &input_id))
+        continue;
+
+      double ov_ms = 0.0;
+      if (json_object_get_safe_double(hold_overrides_obj, input_name, &ov_ms) &&
+          ov_ms > 0.0) {
+        cb_mapping_config_set_hold_delay_override_ms(mapping, input_id, ov_ms);
+      }
+    }
+  }
+}
+
 bool
 cb_app_config_load_from_file(CbAppConfig *cfg,
                              const char *path,
@@ -2026,81 +2618,154 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
       cb_app_config_set_portal_restore_token(tmp, token);
   }
 
-  JsonObject *mapping_obj = json_object_get_safe_object(root_obj, "mapping");
-  if (mapping_obj != NULL) {
-    double val;
-    if (json_object_get_safe_double(mapping_obj, "trigger_threshold", &val))
-      cb_mapping_config_set_trigger_threshold(&tmp->mapping, val);
-    if (json_object_get_safe_double(mapping_obj, "scroll_rate", &val))
-      cb_mapping_config_set_scroll_rate(&tmp->mapping, val);
-    if (json_object_get_safe_double(mapping_obj, "scroll_repeat_delay_ms", &val))
-      cb_mapping_config_set_scroll_repeat_delay_ms(&tmp->mapping, val);
-    if (json_object_get_safe_double(mapping_obj, "hold_delay_ms", &val))
-      cb_mapping_config_set_global_hold_delay_ms(&tmp->mapping, val);
+  JsonObject *general_obj = json_object_get_safe_object(root_obj, "general");
+  if (general_obj != NULL) {
+    bool run_bg = false;
+    if (json_object_get_safe_bool(general_obj, "run_in_background", &run_bg))
+      cb_app_config_set_run_in_background(tmp, run_bg);
+  }
 
-    JsonObject *sticks_obj = json_object_get_safe_object(mapping_obj, "sticks");
-    if (sticks_obj != NULL) {
-      deserialize_stick(sticks_obj, "left", &tmp->mapping.sticks[CB_STICK_LEFT]);
-      deserialize_stick(sticks_obj, "right", &tmp->mapping.sticks[CB_STICK_RIGHT]);
+  /* v2 profiles array (takes precedence over legacy v1 root "mapping") */
+  JsonArray *profiles_arr = json_object_get_safe_array(root_obj, "profiles");
+  bool loaded_v2_profiles = false;
+  if (profiles_arr != NULL) {
+    guint len = json_array_get_length(profiles_arr);
+    g_ptr_array_set_size(tmp->profiles, 0);
+
+    for (guint i = 0; i < len && tmp->profiles->len < CB_PROFILE_MAX_COUNT; i++) {
+      JsonNode *elem = json_array_get_element(profiles_arr, i);
+      if (elem == NULL || !JSON_NODE_HOLDS_OBJECT(elem))
+        continue;
+
+      JsonObject *p_obj = json_node_get_object(elem);
+      const char *raw_name = json_object_get_safe_string(p_obj, "name");
+      g_autofree char *unique_name =
+        cb_app_config_make_unique_profile_name(tmp, raw_name ? raw_name : "Profile");
+
+      CbProfile *prof = cb_profile_new(unique_name, NULL);
+      JsonObject *mapping_obj = json_object_get_safe_object(p_obj, "mapping");
+      if (mapping_obj != NULL)
+        deserialize_mapping_object(mapping_obj, &prof->mapping);
+
+      g_ptr_array_add(tmp->profiles, prof);
     }
 
-    deserialize_gyro(mapping_obj, &tmp->mapping.gyro);
-    deserialize_tilt(mapping_obj, &tmp->mapping.tilt);
-    deserialize_touchpad(mapping_obj, &tmp->mapping.touchpad);
-
-    JsonObject *bindings_obj = json_object_get_safe_object(mapping_obj, "bindings");
-    if (bindings_obj != NULL) {
-      g_autoptr(GList) members = json_object_get_members(bindings_obj);
-      for (GList *l = members; l != NULL; l = l->next) {
-        const char *input_name = (const char *)l->data;
-        CbInputId input_id;
-        if (!cb_input_id_from_string(input_name, &input_id))
-          continue;
-
-        JsonObject *act_obj = json_object_get_safe_object(bindings_obj, input_name);
-        CbAction act;
-        if (deserialize_action(act_obj, &act))
-          cb_mapping_config_set_binding(&tmp->mapping, input_id, act);
+    if (tmp->profiles->len > 0) {
+      loaded_v2_profiles = true;
+      const char *active_name = json_object_get_safe_string(root_obj, "active_profile");
+      size_t active_idx = 0;
+      if (active_name != NULL &&
+          cb_app_config_find_profile_by_name(tmp, active_name, &active_idx)) {
+        tmp->active_profile_idx = active_idx;
+      } else {
+        tmp->active_profile_idx = 0;
       }
-    }
-
-    JsonObject *hold_bindings_obj = json_object_get_safe_object(mapping_obj, "hold_bindings");
-    if (hold_bindings_obj != NULL) {
-      g_autoptr(GList) members = json_object_get_members(hold_bindings_obj);
-      for (GList *l = members; l != NULL; l = l->next) {
-        const char *input_name = (const char *)l->data;
-        CbInputId input_id;
-        if (!cb_input_id_from_string(input_name, &input_id))
-          continue;
-
-        JsonObject *act_obj = json_object_get_safe_object(hold_bindings_obj, input_name);
-        CbAction act;
-        if (deserialize_action(act_obj, &act))
-          cb_mapping_config_set_hold_binding(&tmp->mapping, input_id, act);
-      }
-    }
-
-    JsonObject *hold_overrides_obj =
-      json_object_get_safe_object(mapping_obj, "hold_delay_overrides");
-    if (hold_overrides_obj != NULL) {
-      g_autoptr(GList) members = json_object_get_members(hold_overrides_obj);
-      for (GList *l = members; l != NULL; l = l->next) {
-        const char *input_name = (const char *)l->data;
-        CbInputId input_id;
-        if (!cb_input_id_from_string(input_name, &input_id))
-          continue;
-
-        double ov_ms = 0.0;
-        if (json_object_get_safe_double(hold_overrides_obj, input_name, &ov_ms) &&
-            ov_ms > 0.0) {
-          cb_mapping_config_set_hold_delay_override_ms(&tmp->mapping, input_id, ov_ms);
-        }
-      }
+    } else {
+      /* Restore default profile before checking legacy fallback */
+      g_ptr_array_add(tmp->profiles, cb_profile_new(CB_PROFILE_DEFAULT_NAME, NULL));
+      tmp->active_profile_idx = 0;
     }
   }
 
-  /* Commit parsed config */
-  cfg->mapping = tmp->mapping;
+  /* v1 legacy migration: single root "mapping" object -> "Default" profile */
+  if (!loaded_v2_profiles) {
+    JsonObject *mapping_obj = json_object_get_safe_object(root_obj, "mapping");
+    if (mapping_obj != NULL)
+      deserialize_mapping_object(mapping_obj, cb_app_config_get_active_mapping(tmp));
+  }
+
+  /* Commit parsed config cleanly by swapping profiles array */
+  GPtrArray *old_profiles = cfg->profiles;
+  cfg->profiles = g_steal_pointer(&tmp->profiles);
+  cfg->active_profile_idx = tmp->active_profile_idx;
+  cfg->run_in_background = tmp->run_in_background;
   cb_app_config_set_portal_restore_token(cfg, tmp->portal_restore_token);
+  g_clear_pointer(&old_profiles, g_ptr_array_unref);
+
+  return true;
+}
+
+static char *
+derive_profile_name_from_path(const char *path)
+{
+  g_autofree char *base = g_path_get_basename(path);
+  if (base == NULL || *base == '\0')
+    return g_strdup("Imported Profile");
+
+  size_t len = strlen(base);
+  if (len > 5 && g_ascii_strcasecmp(base + len - 5, ".json") == 0)
+    base[len - 5] = '\0';
+
+  g_autofree char *norm = normalize_profile_name(base, true);
+  if (norm == NULL)
+    return g_strdup("Imported Profile");
+
+  return g_steal_pointer(&norm);
+}
+
+bool
+cb_app_config_import_profile_from_file(CbAppConfig *cfg,
+                                       const char *path,
+                                       size_t *out_index,
+                                       GError **error)
+{
+  g_return_val_if_fail(cfg != NULL && cfg->profiles != NULL, false);
+  g_return_val_if_fail(path != NULL && *path != '\0', false);
+
+  if (cfg->profiles->len >= CB_PROFILE_MAX_COUNT) {
+    g_set_error(error,
+                G_FILE_ERROR,
+                G_FILE_ERROR_NOSPC,
+                "Maximum number of profiles (%d) reached",
+                CB_PROFILE_MAX_COUNT);
+    return false;
+  }
+
+  g_autoptr(JsonParser) parser = json_parser_new();
+  if (!json_parser_load_from_file(parser, path, error))
+    return false;
+
+  JsonNode *root = json_parser_get_root(parser);
+  if (root == NULL || !JSON_NODE_HOLDS_OBJECT(root)) {
+    g_set_error_literal(error,
+                        JSON_PARSER_ERROR,
+                        JSON_PARSER_ERROR_INVALID_DATA,
+                        "Profile file root must be a JSON object");
+    return false;
+  }
+
+  JsonObject *root_obj = json_node_get_object(root);
+  const char *fmt = json_object_get_safe_string(root_obj, "format");
+  if (g_strcmp0(fmt, CB_PROFILE_EXPORT_FORMAT) != 0) {
+    g_set_error_literal(error,
+                        JSON_PARSER_ERROR,
+                        JSON_PARSER_ERROR_INVALID_DATA,
+                        "Not a valid Controllerboard profile file");
+    return false;
+  }
+
+  JsonObject *mapping_obj = json_object_get_safe_object(root_obj, "mapping");
+  if (mapping_obj == NULL) {
+    g_set_error_literal(error,
+                        JSON_PARSER_ERROR,
+                        JSON_PARSER_ERROR_INVALID_DATA,
+                        "Profile file is missing a valid mapping object");
+    return false;
+  }
+
+  const char *raw_name = json_object_get_safe_string(root_obj, "name");
+  g_autofree char *base_name = normalize_profile_name(raw_name, true);
+  if (base_name == NULL)
+    base_name = derive_profile_name_from_path(path);
+
+  g_autofree char *unique_name =
+    cb_app_config_make_unique_profile_name(cfg, base_name);
+
+  CbProfile *prof = cb_profile_new(unique_name, NULL);
+  deserialize_mapping_object(mapping_obj, &prof->mapping);
+  g_ptr_array_add(cfg->profiles, prof);
+
+  if (out_index != NULL)
+    *out_index = cfg->profiles->len - 1;
   return true;
 }

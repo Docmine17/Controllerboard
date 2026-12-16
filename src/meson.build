@@ -9,6 +9,7 @@ cb_core_sources = files(
   'cb-mapping.c',
   'cb-input-processor.c',
   'cb-translator.c',
+  'cb-cli-utils.c',
 )
 
 cb_core_lib = static_library(
@@ -59,6 +60,7 @@ cb_svg_dep = declare_dependency(
 cb_ui_sources = files(
   'main.c',
   'cb-application.c',
+  'cb-cli-runner.c',
   'cb-window.c',
   'cb-gamepad-manager.c',
   'cb-controller-view.c',
@@ -66,7 +68,9 @@ cb_ui_sources = files(
   'cb-stick-dialog.c',
   'cb-extra-buttons-dialog.c',
   'cb-sensors-dialog.c',
+  'cb-settings-dialog.c',
   'cb-ui-helpers.c',
+  'cb-background-portal.c',
   'cb-portal-backend.c',
 )
 

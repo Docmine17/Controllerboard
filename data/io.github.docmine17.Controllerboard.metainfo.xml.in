@@ -15,11 +15,13 @@
       access or uinput rules.
     </p>
     <p>
-      Features include automatic controller layout detection, a soft monochromatic
-      interactive diagram with live input highlights, whole-stick analog mouse
-      control, Press and Long Press actions, a Macro step editor with live
-      recording, dynamic SDL3 extra buttons, gyroscope-to-mouse aiming, tilt
-      and quick-flick gestures, and PlayStation touchpad modes.
+      Features include named mapping profiles with JSON import/export, background
+      execution via the Background portal, single-instance CLI and per-game
+      launch wrapper support, automatic controller layout detection, a soft
+      monochromatic interactive diagram with live input highlights, whole-stick
+      analog mouse control, Press and Long Press actions, a Macro step editor
+      with live recording, dynamic SDL3 extra buttons, gyroscope-to-mouse aiming,
+      tilt and quick-flick gestures, and PlayStation touchpad modes.
     </p>
   </description>
 
@@ -48,6 +50,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.2.0" date="2026-12-15">
+      <description>
+        <p>Adds named mapping profiles (create, switch, duplicate, rename, delete, import/export JSON), unified Settings dialog, Background Portal support for closing to background, single-instance CLI controls, per-game wrapper mode (`controllerboard run`), and one-click Copy Launch Command per profile.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-15">
       <description>
         <p>Major feature release adding Long Press secondary actions, a pure libadwaita Macro editor with live recording, per-row reset buttons, dynamic SDL3 extra buttons, Gyroscope-to-Mouse aiming, Accelerometer Tilt and Quick Flick gestures, and PlayStation Touchpad modes.</p>

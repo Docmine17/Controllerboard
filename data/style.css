@@ -17,8 +17,12 @@
   color: @error_color;
 }
 
+.profile-dropdown {
+  min-width: 110px;
+}
+
 .controller-dropdown {
-  min-width: 140px;
+  min-width: 130px;
 }
 
 .stick-bar {

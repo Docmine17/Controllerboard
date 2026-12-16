@@ -4,7 +4,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CB_CONFIG_SCHEMA_VERSION 1
+#define CB_CONFIG_SCHEMA_VERSION 2
+#define CB_PROFILE_NAME_MAX_LEN 64
+#define CB_PROFILE_MAX_COUNT 64
+#define CB_PROFILE_DEFAULT_NAME "Default"
+#define CB_PROFILE_EXPORT_FORMAT "controllerboard-profile"
+#define CB_PROFILE_EXPORT_VERSION 1
 
 #define CB_DEADZONE_MIN 0.05
 #define CB_DEADZONE_MAX 0.50
@@ -302,12 +307,22 @@ typedef struct {
 } CbMappingConfig;
 
 /**
- * Top-level persisted application config, keeping portal authorization state
- * separated from controller mappings.
+ * A single named mapping profile.
  */
 typedef struct {
+  char *name;
   CbMappingConfig mapping;
+} CbProfile;
+
+/**
+ * Top-level persisted application config, keeping portal authorization and
+ * general app settings separated from named controller mapping profiles.
+ */
+typedef struct {
+  GPtrArray *profiles;       /* element-type: CbProfile*, invariant: len >= 1 */
+  size_t active_profile_idx; /* invariant: < profiles->len */
   char *portal_restore_token;
+  bool run_in_background;
 } CbAppConfig;
 
 /* Action constructors and helpers */
@@ -404,11 +419,56 @@ void cb_mapping_config_set_scroll_repeat_delay_ms(CbMappingConfig *mapping,
 bool cb_mapping_config_is_input_active(const CbMappingConfig *mapping,
                                        CbInputId input);
 
-/* App config lifecycle and JSON persistence */
+/* App config lifecycle, profiles, and JSON persistence */
 CbAppConfig *cb_app_config_new(void);
 void cb_app_config_free(CbAppConfig *cfg);
 void cb_app_config_set_portal_restore_token(CbAppConfig *cfg,
                                             const char *token);
+void cb_app_config_set_run_in_background(CbAppConfig *cfg, bool enabled);
+
+CbMappingConfig *cb_app_config_get_active_mapping(CbAppConfig *cfg);
+const CbMappingConfig *cb_app_config_get_active_mapping_const(const CbAppConfig *cfg);
+const CbMappingConfig *cb_app_config_get_profile_mapping_const(const CbAppConfig *cfg,
+                                                               size_t index);
+size_t cb_app_config_get_profile_count(const CbAppConfig *cfg);
+size_t cb_app_config_get_active_profile_index(const CbAppConfig *cfg);
+const char *cb_app_config_get_profile_name(const CbAppConfig *cfg, size_t index);
+const char *cb_app_config_get_active_profile_name(const CbAppConfig *cfg);
+bool cb_app_config_find_profile_by_name(const CbAppConfig *cfg,
+                                        const char *name,
+                                        size_t *out_index);
+bool cb_app_config_set_active_profile_index(CbAppConfig *cfg, size_t index);
+
+bool cb_app_config_can_use_profile_name(const CbAppConfig *cfg,
+                                        const char *name,
+                                        ssize_t ignore_index);
+bool cb_app_config_create_profile(CbAppConfig *cfg,
+                                  const char *name,
+                                  size_t *out_index);
+bool cb_app_config_duplicate_profile(CbAppConfig *cfg,
+                                     size_t source_index,
+                                     const char *new_name,
+                                     size_t *out_index);
+bool cb_app_config_rename_profile(CbAppConfig *cfg,
+                                  size_t index,
+                                  const char *new_name);
+bool cb_app_config_delete_profile(CbAppConfig *cfg, size_t index);
+char *cb_app_config_make_unique_profile_name(const CbAppConfig *cfg,
+                                             const char *base_name);
+char *cb_app_config_sanitize_export_filename(const char *profile_name);
+
+typedef enum {
+  CB_BG_STATUS_IDLE = 0,
+  CB_BG_STATUS_CONNECTING,
+  CB_BG_STATUS_ACTIVE,
+} CbBgStatusKind;
+
+/**
+ * Format a single-line status string for org.freedesktop.portal.Background.SetStatus,
+ * guaranteed valid UTF-8 and <= 95 bytes (< 96 chars per XDG portal spec).
+ */
+char *cb_format_background_status_message(CbBgStatusKind kind,
+                                          const char *profile_name);
 
 char *cb_app_config_get_default_path(void);
 bool cb_app_config_save_to_file(const CbAppConfig *cfg,
@@ -417,5 +477,13 @@ bool cb_app_config_save_to_file(const CbAppConfig *cfg,
 bool cb_app_config_load_from_file(CbAppConfig *cfg,
                                   const char *path,
                                   GError **error);
+bool cb_app_config_export_profile_to_file(const CbAppConfig *cfg,
+                                          size_t index,
+                                          const char *path,
+                                          GError **error);
+bool cb_app_config_import_profile_from_file(CbAppConfig *cfg,
+                                            const char *path,
+                                            size_t *out_index,
+                                            GError **error);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(CbAppConfig, cb_app_config_free)

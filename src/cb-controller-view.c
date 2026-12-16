@@ -1404,3 +1404,24 @@ cb_controller_view_set_latched_state(CbControllerView *self,
   if (changed)
     gtk_widget_queue_draw(GTK_WIDGET(self));
 }
+
+bool
+cb_controller_view_get_grip_slot_rect(CbControllerView *self,
+                                      graphene_rect_t *out_rect)
+{
+  g_return_val_if_fail(CB_IS_CONTROLLER_VIEW(self), false);
+  g_return_val_if_fail(out_rect != NULL, false);
+
+  if (self->svg_scale <= 0.0)
+    return false;
+
+  /* Natural open cavity between left/right grips across all 4 controller SVGs:
+   * x in [192, 408] (216 SVG units), y in [308, 366] (58 SVG units). */
+  float x = (float)(self->svg_x + 192.0 * self->svg_scale);
+  float y = (float)(self->svg_y + 308.0 * self->svg_scale);
+  float w = (float)(216.0 * self->svg_scale);
+  float h = (float)(58.0 * self->svg_scale);
+
+  graphene_rect_init(out_rect, x, y, w, h);
+  return true;
+}

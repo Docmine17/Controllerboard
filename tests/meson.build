@@ -23,7 +23,14 @@ test_svg_assets = executable(
   dependencies: [cb_svg_dep],
 )
 
+test_cli = executable(
+  'test-cli',
+  'test-cli.c',
+  dependencies: [cb_core_dep],
+)
+
 test('mapping', test_mapping)
 test('input-processor', test_input_processor)
 test('translator', test_translator)
 test('svg-assets', test_svg_assets)
+test('cli', test_cli)
