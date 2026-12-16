@@ -276,17 +276,33 @@ advance_macro_slot(CbTranslator *self, CbInputId input, double dt)
 }
 
 static void
+emit_haptic(const CbTranslator *self,
+            CbHapticStrength strength,
+            CbHapticPattern pattern)
+{
+  if (strength == CB_HAPTIC_OFF || self->haptic_cb == NULL)
+    return;
+  self->haptic_cb(self->haptic_user_data, strength, pattern);
+}
+
+static void
 press_slot(CbTranslator *self,
            CbInputId input,
            const CbAction *action,
            const CbMappingConfig *mapping,
-           bool triggered_on_release)
+           bool triggered_on_release,
+           bool is_long_press)
 {
   if (action == NULL || action->type == CB_ACTION_NONE || !cb_action_is_valid(action))
     return;
 
-  bool toggle = (action->mode == CB_ACTION_MODE_TOGGLE);
-  bool single_tap = (action->mode == CB_ACTION_MODE_SINGLE_TAP);
+  /* Capture haptic & mode before the switch so 0-ms one-shot macros that
+   * complete synchronously inside advance_macro_slot() still trigger feedback. */
+  CbHapticStrength haptic = action->haptic;
+  CbActionMode mode = action->mode;
+
+  bool toggle = (mode == CB_ACTION_MODE_TOGGLE);
+  bool single_tap = (mode == CB_ACTION_MODE_SINGLE_TAP);
   bool oneshot = single_tap || (triggered_on_release && !toggle);
 
   switch (action->type) {
@@ -344,7 +360,16 @@ press_slot(CbTranslator *self,
 
     case CB_ACTION_NONE:
     default:
-      break;
+      return;
+  }
+
+  if (haptic != CB_HAPTIC_OFF) {
+    CbHapticPattern pat = CB_HAPTIC_PATTERN_PRESS;
+    if (toggle)
+      pat = CB_HAPTIC_PATTERN_TOGGLE_ON;
+    else if (is_long_press)
+      pat = CB_HAPTIC_PATTERN_LONG_PRESS;
+    emit_haptic(self, haptic, pat);
   }
 }
 
@@ -359,6 +384,16 @@ cb_translator_init(CbTranslator *self,
   if (sink != NULL)
     self->sink = *sink;
   self->sink_user_data = sink_user_data;
+}
+
+void
+cb_translator_set_haptic_callback(CbTranslator *self,
+                                  CbHapticCallback cb,
+                                  void *user_data)
+{
+  g_return_if_fail(self != NULL);
+  self->haptic_cb = cb;
+  self->haptic_user_data = user_data;
 }
 
 void
@@ -399,7 +434,7 @@ cb_translator_update(CbTranslator *self,
         /* Released before hold delay expired -> execute snapshotted Press action */
         CbAction press_act = self->pending_press[i];
         clear_hold_wait(self, id);
-        press_slot(self, id, &press_act, mapping, true);
+        press_slot(self, id, &press_act, mapping, true, false);
       } else {
         /* Latched Toggles, Single Tap pulses, and one-shot Macros run until
          * unlatched / completed without premature release. */
@@ -414,7 +449,10 @@ cb_translator_update(CbTranslator *self,
     } else if (!was_active && is_active) {
       if (self->latched[i]) {
         /* Second press unlatches / stops the toggled action */
+        CbHapticStrength unlatch_haptic = self->held_actions[i].haptic;
         release_slot(self, id);
+        if (unlatch_haptic != CB_HAPTIC_OFF)
+          emit_haptic(self, unlatch_haptic, CB_HAPTIC_PATTERN_TOGGLE_OFF);
       } else {
         /* Abort any previous still-pulsing / one-shot macro before re-pressing */
         if (self->held_actions[i].type != CB_ACTION_NONE ||
@@ -436,7 +474,7 @@ cb_translator_update(CbTranslator *self,
           self->pending_press[i] = (press_act != NULL) ? *press_act : cb_action_none();
           self->pending_hold[i] = *hold_act;
         } else {
-          press_slot(self, id, press_act, mapping, false);
+          press_slot(self, id, press_act, mapping, false, false);
         }
       }
     }
@@ -446,6 +484,8 @@ cb_translator_update(CbTranslator *self,
 
   self->mouse_vx = isfinite(state->mouse_vx) ? state->mouse_vx : 0.0;
   self->mouse_vy = isfinite(state->mouse_vy) ? state->mouse_vy : 0.0;
+  self->scroll_vx = isfinite(state->scroll_vx) ? state->scroll_vx : 0.0;
+  self->scroll_vy = isfinite(state->scroll_vy) ? state->scroll_vy : 0.0;
 
   /* Immediate relative pointer delta (e.g. Trackpad Mouse finger movement) */
   double pdx = isfinite(state->pointer_dx) ? state->pointer_dx : 0.0;
@@ -491,6 +531,35 @@ cb_translator_tick(CbTranslator *self,
   double dy = self->mouse_vy * dt;
   if ((fabs(dx) > 1e-4 || fabs(dy) > 1e-4) && self->sink.send_pointer_motion != NULL)
     self->sink.send_pointer_motion(self->sink_user_data, dx, dy);
+
+  /* 3b. Continuous analog-stick precision scroll (smooth X/Y delta + stop) */
+  double sdx = self->scroll_vx * dt;
+  double sdy = self->scroll_vy * dt;
+  bool emit_sx = fabs(sdx) > 1e-4;
+  bool emit_sy = fabs(sdy) > 1e-4;
+  if (emit_sx || emit_sy) {
+    if (self->sink.send_scroll_delta != NULL) {
+      self->sink.send_scroll_delta(self->sink_user_data,
+                                   emit_sx ? sdx : 0.0,
+                                   emit_sy ? sdy : 0.0);
+    }
+    if (emit_sx)
+      self->smooth_scroll_active_x = true;
+    if (emit_sy)
+      self->smooth_scroll_active_y = true;
+  }
+
+  /* Stop only when velocity itself drops to zero (never on tiny dt while tilted) */
+  bool stop_sx = self->smooth_scroll_active_x && fabs(self->scroll_vx) <= 1e-4;
+  bool stop_sy = self->smooth_scroll_active_y && fabs(self->scroll_vy) <= 1e-4;
+  if (stop_sx || stop_sy) {
+    if (stop_sx)
+      self->smooth_scroll_active_x = false;
+    if (stop_sy)
+      self->smooth_scroll_active_y = false;
+    if (self->sink.send_scroll_stop != NULL)
+      self->sink.send_scroll_stop(self->sink_user_data, stop_sx, stop_sy, false);
+  }
 
   /* 4. Delayed scroll repeat (Default and latched Toggle; never Single Tap or rate == 0) */
   double rate = isfinite(mapping->scroll_rate)
@@ -540,7 +609,7 @@ cb_translator_tick(CbTranslator *self,
     if (self->hold_wait_rem[i] <= CB_TIMER_EPSILON) {
       CbAction hold_act = self->pending_hold[i];
       clear_hold_wait(self, (CbInputId)i);
-      press_slot(self, (CbInputId)i, &hold_act, mapping, false);
+      press_slot(self, (CbInputId)i, &hold_act, mapping, false, true);
     }
   }
 }
@@ -555,8 +624,19 @@ cb_translator_release_all(CbTranslator *self)
     self->prev_active[i] = false;
   }
 
+  if (self->smooth_scroll_active_x || self->smooth_scroll_active_y) {
+    bool stop_x = self->smooth_scroll_active_x;
+    bool stop_y = self->smooth_scroll_active_y;
+    self->smooth_scroll_active_x = false;
+    self->smooth_scroll_active_y = false;
+    if (self->sink.send_scroll_stop != NULL)
+      self->sink.send_scroll_stop(self->sink_user_data, stop_x, stop_y, true);
+  }
+
   self->mouse_vx = 0.0;
   self->mouse_vy = 0.0;
+  self->scroll_vx = 0.0;
+  self->scroll_vy = 0.0;
 }
 
 void
@@ -566,9 +646,13 @@ cb_translator_reset_state(CbTranslator *self)
 
   CbInputSink saved_sink = self->sink;
   void *saved_ud = self->sink_user_data;
+  CbHapticCallback saved_haptic_cb = self->haptic_cb;
+  void *saved_haptic_ud = self->haptic_user_data;
   memset(self, 0, sizeof(*self));
   self->sink = saved_sink;
   self->sink_user_data = saved_ud;
+  self->haptic_cb = saved_haptic_cb;
+  self->haptic_user_data = saved_haptic_ud;
 }
 
 void
@@ -586,6 +670,8 @@ cb_translator_sync_without_emitting(CbTranslator *self,
 
   self->mouse_vx = isfinite(state->mouse_vx) ? state->mouse_vx : 0.0;
   self->mouse_vy = isfinite(state->mouse_vy) ? state->mouse_vy : 0.0;
+  self->scroll_vx = isfinite(state->scroll_vx) ? state->scroll_vx : 0.0;
+  self->scroll_vy = isfinite(state->scroll_vy) ? state->scroll_vy : 0.0;
 }
 
 void

@@ -14,7 +14,13 @@ typedef struct {
   void (*send_mouse_button)(void *user_data, uint32_t evdev_button, bool pressed);
   void (*send_pointer_motion)(void *user_data, double dx, double dy);
   void (*send_scroll)(void *user_data, CbScrollDir dir, int steps);
+  void (*send_scroll_delta)(void *user_data, double dx, double dy);
+  void (*send_scroll_stop)(void *user_data, bool stop_x, bool stop_y, bool cancel);
 } CbInputSink;
+
+typedef void (*CbHapticCallback)(void *user_data,
+                                 CbHapticStrength strength,
+                                 CbHapticPattern pattern);
 
 typedef struct {
   uint32_t code;
@@ -24,6 +30,9 @@ typedef struct {
 typedef struct {
   CbInputSink sink;
   void *sink_user_data;
+
+  CbHapticCallback haptic_cb;
+  void *haptic_user_data;
 
   bool prev_active[CB_INPUT_COUNT];
   bool latched[CB_INPUT_COUNT];
@@ -55,11 +64,18 @@ typedef struct {
 
   double mouse_vx;
   double mouse_vy;
+  double scroll_vx;
+  double scroll_vy;
+  bool smooth_scroll_active_x;
+  bool smooth_scroll_active_y;
 } CbTranslator;
 
 void cb_translator_init(CbTranslator *self,
                         const CbInputSink *sink,
                         void *sink_user_data);
+void cb_translator_set_haptic_callback(CbTranslator *self,
+                                       CbHapticCallback cb,
+                                       void *user_data);
 
 /**
  * Process a new logical input state snapshot against the active mapping,

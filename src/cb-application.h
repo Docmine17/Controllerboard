@@ -27,6 +27,13 @@ void cb_application_set_translation_paused(CbApplication *self, bool paused);
 void cb_application_set_sensor_preview_active(CbApplication *self, bool active);
 void cb_application_release_all_inputs(CbApplication *self);
 void cb_application_notify_mapping_changed(CbApplication *self);
+void cb_application_trigger_haptic(CbApplication *self,
+                                   CbHapticStrength strength,
+                                   CbHapticPattern pattern);
+void cb_application_trigger_haptic_preview(CbApplication *self,
+                                           CbHapticStrength strength,
+                                           CbHapticPattern pattern);
+void cb_application_stop_vibration(CbApplication *self);
 
 bool cb_application_select_profile_index(CbApplication *self,
                                          size_t index,

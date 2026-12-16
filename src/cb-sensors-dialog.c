@@ -33,6 +33,7 @@ struct _CbSensorsDialog {
   CbInputId gyro_act_inputs[CB_INPUT_COUNT];
   size_t gyro_act_count;
   AdwSpinRow *gyro_hold_delay_row;
+  AdwComboRow *gyro_haptic_row;
   AdwComboRow *gyro_axis_row;
   GtkWidget *gyro_resp_group;
   AdwSpinRow *gyro_sens_row;
@@ -74,6 +75,7 @@ struct _CbSensorsDialog {
 enum {
   SIGNAL_CHANGED,
   SIGNAL_INPUT_SELECTED,
+  SIGNAL_HAPTIC_PREVIEW,
   N_SIGNALS
 };
 
@@ -165,6 +167,8 @@ sync_visibility(CbSensorsDialog *self)
       gtk_widget_set_visible(GTK_WIDGET(self->gyro_hold_delay_row), needs_delay);
       update_gyro_hold_delay_subtitle(self);
     }
+    if (self->gyro_haptic_row != NULL)
+      gtk_widget_set_visible(GTK_WIDGET(self->gyro_haptic_row), needs_btn);
     gtk_widget_set_visible(GTK_WIDGET(self->gyro_axis_row), on);
     gtk_widget_set_visible(self->gyro_resp_group, on);
   }
@@ -237,6 +241,8 @@ sync_ui_from_mapping(CbSensorsDialog *self)
     adw_spin_row_set_value(
       self->gyro_hold_delay_row,
       round(cb_mapping_config_get_effective_gyro_hold_delay_ms(self->mapping)));
+    if (self->gyro_haptic_row != NULL)
+      adw_combo_row_set_selected(self->gyro_haptic_row, (guint)g->haptic);
     adw_combo_row_set_selected(self->gyro_axis_row, (guint)g->h_axis);
     adw_spin_row_set_value(self->gyro_sens_row, g->sensitivity);
     adw_spin_row_set_value(self->gyro_dz_row, g->deadzone_dps);
@@ -310,6 +316,8 @@ on_gyro_setting_changed(GObject *obj G_GNUC_UNUSED,
     g->hold_delay_override_ms = delay_val;
 
   g->h_axis = (CbGyroHorizontalAxis)adw_combo_row_get_selected(self->gyro_axis_row);
+  if (self->gyro_haptic_row != NULL)
+    g->haptic = (CbHapticStrength)adw_combo_row_get_selected(self->gyro_haptic_row);
   g->sensitivity = adw_spin_row_get_value(self->gyro_sens_row);
   g->deadzone_dps = adw_spin_row_get_value(self->gyro_dz_row);
   g->invert_x = adw_switch_row_get_active(self->gyro_inv_x_row) != FALSE;
@@ -317,6 +325,29 @@ on_gyro_setting_changed(GObject *obj G_GNUC_UNUSED,
   cb_gyro_config_normalize(g);
 
   sync_visibility(self);
+  emit_changed(self);
+}
+
+static void
+on_gyro_haptic_changed(GObject *obj G_GNUC_UNUSED,
+                       GParamSpec *pspec G_GNUC_UNUSED,
+                       gpointer user_data)
+{
+  CbSensorsDialog *self = CB_SENSORS_DIALOG(user_data);
+  if (self->updating_ui || self->mapping == NULL || self->gyro_haptic_row == NULL)
+    return;
+
+  CbGyroConfig *g = &self->mapping->gyro;
+  g->haptic = (CbHapticStrength)adw_combo_row_get_selected(self->gyro_haptic_row);
+  cb_gyro_config_normalize(g);
+
+  if (g->haptic != CB_HAPTIC_OFF) {
+    g_signal_emit(self,
+                  signals[SIGNAL_HAPTIC_PREVIEW],
+                  0,
+                  (int)g->haptic,
+                  (int)CB_HAPTIC_PATTERN_GYRO_ON);
+  }
   emit_changed(self);
 }
 
@@ -559,6 +590,15 @@ build_gyro_page(CbSensorsDialog *self)
                                 "Hold Delay (ms)");
   self->gyro_hold_delay_row = ADW_SPIN_ROW(hold_delay_row);
 
+  const char *const haptic_items[] = { "Off", "Subtle", "Medium", "Strong", NULL };
+  g_autoptr(GtkStringList) haptic_model = gtk_string_list_new(haptic_items);
+  GtkWidget *haptic_row = adw_combo_row_new();
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(haptic_row), "Vibration");
+  adw_action_row_set_subtitle(ADW_ACTION_ROW(haptic_row),
+                              "Tactile pulse when gyroscope aiming activates");
+  adw_combo_row_set_model(ADW_COMBO_ROW(haptic_row), G_LIST_MODEL(haptic_model));
+  self->gyro_haptic_row = ADW_COMBO_ROW(haptic_row);
+
   const char *const axis_items[] = {
     "Combined (Natural)", "Yaw (Turn)", "Roll (Tilt)", NULL
   };
@@ -573,6 +613,7 @@ build_gyro_page(CbSensorsDialog *self)
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(mode_group), mode_row);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(mode_group), act_btn_row);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(mode_group), hold_delay_row);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(mode_group), haptic_row);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(mode_group), axis_row);
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page),
                            ADW_PREFERENCES_GROUP(mode_group));
@@ -975,6 +1016,8 @@ build_dialog_ui(CbSensorsDialog *self)
                      G_CALLBACK(on_gyro_setting_changed), self);
     g_signal_connect(self->gyro_hold_delay_row, "notify::value",
                      G_CALLBACK(on_gyro_setting_changed), self);
+    g_signal_connect(self->gyro_haptic_row, "notify::selected",
+                     G_CALLBACK(on_gyro_haptic_changed), self);
     g_signal_connect(self->gyro_axis_row, "notify::selected",
                      G_CALLBACK(on_gyro_setting_changed), self);
     g_signal_connect(self->gyro_sens_row, "notify::value",
@@ -1053,6 +1096,14 @@ cb_sensors_dialog_class_init(CbSensorsDialogClass *klass)
     0,
     NULL, NULL, NULL,
     G_TYPE_NONE, 1, G_TYPE_INT);
+
+  signals[SIGNAL_HAPTIC_PREVIEW] = g_signal_new(
+    "haptic-preview",
+    G_TYPE_FROM_CLASS(klass),
+    G_SIGNAL_RUN_LAST,
+    0,
+    NULL, NULL, NULL,
+    G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
 }
 
 static void

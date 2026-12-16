@@ -116,6 +116,20 @@ process_stick(const CbStickConfig *stick_cfg,
     return;
   }
 
+  if (cfg.mode == CB_STICK_MODE_SCROLL) {
+    double speed = pow(scaled, cfg.scroll_curve) * cfg.scroll_speed;
+    double vx = ux * speed;
+    double vy = uy * speed;
+    if (cfg.scroll_invert_x)
+      vx = -vx;
+    if (cfg.scroll_invert_y)
+      vy = -vy;
+    next->scroll_vx += vx;
+    next->scroll_vy += vy;
+    /* Directional inputs remain strictly false in whole-stick scroll mode. */
+    return;
+  }
+
   /* Directional mode operates on post-deadzone rescaled coordinates so
    * hysteresis never collapses even when digital_threshold == deadzone. */
   double press_t = cfg.digital_threshold;

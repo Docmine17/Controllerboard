@@ -10,65 +10,68 @@
     .cb-glyph-fill { fill: rgba(36, 36, 44, 0.48); stroke: none; }
   </style>
   <!-- Triggers (LT / RT) -->
-  <path id="btn-l2" class="cb-bumper" d="M 145,72.5 C 146,61 151,53 161,52 C 168.5,51.5 175.5,51.5 183,52 C 193,53 198,61 199,72.5 Z"/>
-  <path id="btn-r2" class="cb-bumper" d="M 455,72.5 C 454,61 449,53 439,52 C 431.5,51.5 424.5,51.5 417,52 C 407,53 402,61 401,72.5 Z"/>
+  <path id="btn-l2" class="cb-bumper" d="M 156.5,74.8 C 160.5,64 170,54.8 183,51.8 C 191.5,50 200,50.8 206.5,53.8 C 213,56.8 216.5,62 217,68.2 C 197,68.6 176,70.8 156.5,74.8 Z"/>
+  <path id="btn-r2" class="cb-bumper" d="M 443.5,74.8 C 439.5,64 430,54.8 417,51.8 C 408.5,50 400,50.8 393.5,53.8 C 387,56.8 383.5,62 383,68.2 C 403,68.6 424,70.8 443.5,74.8 Z"/>
 
   <!-- Bumpers (LB / RB) -->
-  <path id="btn-l1" class="cb-bumper" d="M 124,101.5 C 121,97.5 122.5,89.5 131,85 C 151,77.5 186,76 216,76.5 C 222,77 224,81 224,86.5 C 224,91 221,94 215,94.5 C 186,95.5 154,98 132,101.5 C 128,102 125.5,102 124,101.5 Z"/>
-  <path id="btn-r1" class="cb-bumper" d="M 476,101.5 C 479,97.5 477.5,89.5 469,85 C 449,77.5 414,76 384,76.5 C 378,77 376,81 376,86.5 C 376,91 379,94 385,94.5 C 414,95.5 446,98 468,101.5 C 472,102 474.5,102 476,101.5 Z"/>
+  <path id="btn-l1" class="cb-bumper" d="M 127.5,106.5 C 131.5,93.5 145.5,83.5 168,77.8 C 188,72.8 210,71.8 226,73.2 C 232,73.8 235.5,77 235.5,81.8 C 235.5,86 232.2,88.2 226.5,88.6 C 204,89.2 178,90.8 158.5,94 C 144.5,96.8 136.5,102.2 132.2,108.5 C 130.5,110.8 126.8,109.5 127.5,106.5 Z"/>
+  <path id="btn-r1" class="cb-bumper" d="M 472.5,106.5 C 468.5,93.5 454.5,83.5 432,77.8 C 412,72.8 390,71.8 374,73.2 C 368,73.8 364.5,77 364.5,81.8 C 364.5,86 367.8,88.2 373.5,88.6 C 396,89.2 422,90.8 441.5,94 C 455.5,96.8 463.5,102.2 467.8,108.5 C 469.5,110.8 473.2,109.5 472.5,106.5 Z"/>
 
-  <!-- Main Controller Body -->
-  <path class="cb-body" d="M 300,97 C 340,97 364,97.5 386,98.5 C 420,100 453,101.5 473,112 C 493,122.5 502,155 508,192 C 514,229 520,271 516,306 C 512,337 496,354 474,354 C 452,354 438,342 422,322 C 407,304 388,299 356,297.5 C 336,296.5 318,296.5 300,296.5 C 282,296.5 264,296.5 244,297.5 C 212,299 193,304 178,322 C 162,342 148,354 126,354 C 104,354 88,337 84,306 C 80,271 86,229 92,192 C 98,155 107,122.5 127,112 C 147,101.5 180,100 214,98.5 C 236,97.5 260,97 300,97 Z"/>
+  <!-- Main Controller Body (Xbox Series X Sculpted Silhouette) -->
+  <path class="cb-body" d="M 300,91 C 352,91 406,92.2 442,98.5 C 460,102 470,113 477,130 C 491,165 506,215 515,258 C 520,279 520,297 515.5,315 C 509,339 494,357.5 475,358 C 463.5,358.2 454.5,349 443.5,335 C 428.5,316 415.5,299.5 398,293.5 C 388,290.5 375,290.5 356,290.5 C 336,290.5 318,290.5 300,290.5 C 282,290.5 264,290.5 244,290.5 C 225,290.5 212,290.5 202,293.5 C 184.5,299.5 171.5,316 156.5,335 C 145.5,349 136.5,358.2 125,358 C 106,357.5 91,339 84.5,315 C 80,297 80,279 85,258 C 94,215 109,165 123,130 C 130,113 140,102 158,98.5 C 194,92.2 248,91 300,91 Z"/>
 
-  <!-- Body Details -->
-  <path class="cb-body-detail" d="M 254,98 C 266,108.5 282,111.5 300,111.5 C 318,111.5 334,108.5 346,98"/>
-  <path class="cb-body-detail" d="M 106,216 C 98,256 98,296 112,328"/>
-  <path class="cb-body-detail" d="M 494,216 C 502,256 502,296 488,328"/>
-  <rect class="cb-body-detail" x="291" y="193.5" width="18" height="9" rx="4.5"/>
-  <circle class="cb-body-detail" cx="232" cy="250" r="36"/>
-  <circle class="cb-body-detail" cx="232" cy="250" r="5.5"/>
+  <!-- Subtle Ergonomic Grip Contours, Share Button & Hybrid Dish D-Pad Recess -->
+  <path class="cb-body-detail" d="M 108,224 C 97,262 95,297 108,330"/>
+  <path class="cb-body-detail" d="M 492,224 C 503,262 505,297 492,330"/>
+  <rect class="cb-body-detail" x="287.5" y="180" width="25" height="14" rx="7"/>
+  <circle class="cb-body-detail" cx="233" cy="234" r="36.5"/>
+  <path class="cb-body-detail" d="M 257.9,247.8 A 28.5,28.5 0 0 1 246.8,258.9"/>
+  <path class="cb-body-detail" d="M 219.2,258.9 A 28.5,28.5 0 0 1 208.1,247.8"/>
+  <path class="cb-body-detail" d="M 208.1,220.2 A 28.5,28.5 0 0 1 219.2,209.1"/>
+  <path class="cb-body-detail" d="M 246.8,209.1 A 28.5,28.5 0 0 1 257.9,220.2"/>
+  <circle class="cb-body-detail" cx="233" cy="234" r="4.4"/>
 
   <!-- Analog Stick Wells -->
-  <circle id="stick-left" class="cb-stick-well" cx="180" cy="178" r="35"/>
-  <circle id="stick-right" class="cb-stick-well" cx="368" cy="250" r="35"/>
+  <circle id="stick-left" class="cb-stick-well" cx="175" cy="164" r="34"/>
+  <circle id="stick-right" class="cb-stick-well" cx="367" cy="234" r="34"/>
 
-  <!-- Analog Stick Caps -->
-  <circle id="btn-l3" class="cb-stick-cap" cx="180" cy="178" r="22"/>
-  <circle class="cb-body-detail" cx="180" cy="178" r="15"/>
-  <circle id="btn-r3" class="cb-stick-cap" cx="368" cy="250" r="22"/>
-  <circle class="cb-body-detail" cx="368" cy="250" r="15"/>
+  <!-- Analog Stick Caps & Inner Concave Rim Details -->
+  <circle id="btn-l3" class="cb-stick-cap" cx="175" cy="164" r="23"/>
+  <circle class="cb-body-detail" cx="175" cy="164" r="16.5"/>
+  <circle id="btn-r3" class="cb-stick-cap" cx="367" cy="234" r="23"/>
+  <circle class="cb-body-detail" cx="367" cy="234" r="16.5"/>
 
-  <!-- D-Pad Arms -->
-  <path id="btn-dpad-up" class="cb-button" d="M 222,223 C 222,219.5 224.5,218 228,218 L 236,218 C 239.5,218 242,219.5 242,223 L 241,236 C 241,238.5 239,240 236.5,240 L 227.5,240 C 225,240 223,238.5 223,236 Z"/>
-  <path id="btn-dpad-down" class="cb-button" d="M 222,277 C 222,280.5 224.5,282 228,282 L 236,282 C 239.5,282 242,280.5 242,277 L 241,264 C 241,261.5 239,260 236.5,260 L 227.5,260 C 225,260 223,261.5 223,264 Z"/>
-  <path id="btn-dpad-left" class="cb-button" d="M 205,240 C 201.5,240 200,242.5 200,246 L 200,254 C 200,257.5 201.5,260 205,260 L 218,259 C 220.5,259 222,257 222,254.5 L 222,245.5 C 222,243 220.5,241 218,241 Z"/>
-  <path id="btn-dpad-right" class="cb-button" d="M 259,240 C 262.5,240 264,242.5 264,246 L 264,254 C 264,257.5 262.5,260 259,260 L 246,259 C 243.5,259 242,257 242,254.5 L 242,245.5 C 242,243 243.5,241 246,241 Z"/>
+  <!-- Hybrid Dish D-Pad Cross Arms -->
+  <path id="btn-dpad-up" class="cb-button" d="M 223,204.5 C 223,201.5 227.8,200.5 233,200.5 C 238.2,200.5 243,201.5 243,204.5 L 243,221.5 C 243,224 241,225.2 238.5,225.2 L 227.5,225.2 C 225,225.2 223,224 223,221.5 Z"/>
+  <path id="btn-dpad-down" class="cb-button" d="M 223,263.5 C 223,266.5 227.8,267.5 233,267.5 C 238.2,267.5 243,266.5 243,263.5 L 243,246.5 C 243,244 241,242.8 238.5,242.8 L 227.5,242.8 C 225,242.8 223,244 223,246.5 Z"/>
+  <path id="btn-dpad-left" class="cb-button" d="M 203.5,224 C 200.5,224 199.5,228.8 199.5,234 C 199.5,239.2 200.5,244 203.5,244 L 220.5,244 C 223,244 224.2,242 224.2,239.5 L 224.2,228.5 C 224.2,226 223,224 220.5,224 Z"/>
+  <path id="btn-dpad-right" class="cb-button" d="M 262.5,224 C 265.5,224 266.5,228.8 266.5,234 C 266.5,239.2 265.5,244 262.5,244 L 245.5,244 C 243,244 241.8,242 241.8,239.5 L 241.8,228.5 C 241.8,226 243,224 245.5,224 Z"/>
 
   <!-- Face Buttons (Y / A / X / B) -->
-  <circle id="btn-north" class="cb-button" cx="420" cy="144" r="15.5"/>
-  <circle id="btn-south" class="cb-button" cx="420" cy="212" r="15.5"/>
-  <circle id="btn-west" class="cb-button" cx="386" cy="178" r="15.5"/>
-  <circle id="btn-east" class="cb-button" cx="454" cy="178" r="15.5"/>
+  <circle id="btn-north" class="cb-button" cx="425" cy="132.5" r="15.5"/>
+  <circle id="btn-south" class="cb-button" cx="425" cy="195.5" r="15.5"/>
+  <circle id="btn-west" class="cb-button" cx="393.5" cy="164" r="15.5"/>
+  <circle id="btn-east" class="cb-button" cx="456.5" cy="164" r="15.5"/>
 
   <!-- Center Buttons (View / Guide / Menu) -->
-  <circle id="btn-back" class="cb-button" cx="264" cy="180" r="10.5"/>
-  <circle id="btn-guide" class="cb-button" cx="300" cy="138" r="18"/>
-  <circle id="btn-start" class="cb-button" cx="336" cy="180" r="10.5"/>
+  <circle id="btn-back" class="cb-button" cx="264" cy="164" r="10.5"/>
+  <circle id="btn-guide" class="cb-button" cx="300" cy="122" r="17"/>
+  <circle id="btn-start" class="cb-button" cx="336" cy="164" r="10.5"/>
 
-  <!-- D-Pad Glyphs -->
-  <path class="cb-glyph" d="M 228,230.5 L 232,226.5 L 236,230.5"/>
-  <path class="cb-glyph" d="M 228,269.5 L 232,273.5 L 236,269.5"/>
-  <path class="cb-glyph" d="M 212.5,246 L 208.5,250 L 212.5,254"/>
-  <path class="cb-glyph" d="M 251.5,246 L 255.5,250 L 251.5,254"/>
+  <!-- D-Pad Directional Chevrons -->
+  <path class="cb-glyph" d="M 229,213 L 233,209 L 237,213"/>
+  <path class="cb-glyph" d="M 229,255 L 233,259 L 237,255"/>
+  <path class="cb-glyph" d="M 212,230 L 208,234 L 212,238"/>
+  <path class="cb-glyph" d="M 254,230 L 258,234 L 254,238"/>
 
   <!-- Face Button Glyphs (Y / A / X / B) -->
-  <path class="cb-glyph" d="M 415.5,138.5 L 420,144.5 L 424.5,138.5 M 420,144.5 L 420,150"/>
-  <path class="cb-glyph" d="M 415.5,217.5 L 420,206.5 L 424.5,217.5 M 417,214 L 423,214"/>
-  <path class="cb-glyph" d="M 381.5,172.5 L 390.5,183.5 M 390.5,172.5 L 381.5,183.5"/>
-  <path class="cb-glyph" d="M 450.5,183.5 L 450.5,172.5 L 454.5,172.5 C 457.5,172.5 457.5,177.8 454.5,177.8 L 450.5,177.8 M 454.5,177.8 C 458.2,177.8 458.2,183.5 454.8,183.5 L 450.5,183.5"/>
+  <path class="cb-glyph" d="M 420.5,127 L 425,133 L 429.5,127 M 425,133 L 425,138.5"/>
+  <path class="cb-glyph" d="M 420.5,201 L 425,190 L 429.5,201 M 422,197.5 L 428,197.5"/>
+  <path class="cb-glyph" d="M 389,158.5 L 398,169.5 M 398,158.5 L 389,169.5"/>
+  <path class="cb-glyph" d="M 453,169.5 L 453,158.5 L 457,158.5 C 460,158.5 460,163.8 457,163.8 L 453,163.8 M 457,163.8 C 460.6,163.8 460.6,169.5 457.2,169.5 L 453,169.5"/>
 
-  <!-- Center Button Glyphs (View / Guide / Menu) -->
-  <path class="cb-glyph" d="M 260,181.2 L 258.8,181.2 L 258.8,175.8 L 265.2,175.8 L 265.2,176.8 M 262.6,178.8 L 269,178.8 L 269,184.2 L 262.6,184.2 Z"/>
-  <path class="cb-glyph" d="M 290.5,129.5 C 296.5,132.5 303.5,138.5 309.5,146.5 M 309.5,129.5 C 303.5,132.5 296.5,138.5 290.5,146.5"/>
-  <path class="cb-glyph" d="M 331.5,176.5 L 340.5,176.5 M 331.5,180 L 340.5,180 M 331.5,183.5 L 340.5,183.5"/>
+  <!-- Center Button Glyphs (View / Menu / Share) -->
+  <path class="cb-glyph" d="M 260,165.2 L 258.8,165.2 L 258.8,159.8 L 265.2,159.8 L 265.2,160.8 M 262.6,162.8 L 269,162.8 L 269,168.2 L 262.6,168.2 Z"/>
+  <path class="cb-glyph" d="M 331.5,160.5 L 340.5,160.5 M 331.5,164 L 340.5,164 M 331.5,167.5 L 340.5,167.5"/>
+  <path class="cb-glyph" d="M 295.5,187.8 L 295.5,190.2 L 304.5,190.2 L 304.5,187.8 M 300,187.5 L 300,183.4 M 297.8,185.6 L 300,183.4 L 302.2,185.6"/>
 </svg>

@@ -12,6 +12,7 @@ struct _CbSettingsDialog {
 
   CbApplication *app; /* strong ref, cleared in dispose */
   bool syncing_ui;
+  bool committing_spins;
   bool is_closed;
 
   /* Profiles group */
@@ -35,6 +36,12 @@ struct _CbSettingsDialog {
   AdwSpinRow *scroll_delay_row;
   AdwSpinRow *scroll_row;
   AdwSpinRow *hold_delay_row;
+
+  /* Vibration group (app-wide) */
+  AdwPreferencesGroup *vibration_group;
+  AdwSwitchRow *vibration_enabled_row;
+  AdwSpinRow *vibration_intensity_row;
+  AdwSwitchRow *vibration_system_row;
 
   /* General group (app-wide) */
   AdwSwitchRow *background_row;
@@ -65,6 +72,7 @@ get_parent_window(CbSettingsDialog *self)
 static void
 commit_spin_rows(CbSettingsDialog *self)
 {
+  self->committing_spins = true;
   if (self->trigger_row != NULL)
     adw_spin_row_update(self->trigger_row);
   if (self->scroll_delay_row != NULL)
@@ -73,6 +81,9 @@ commit_spin_rows(CbSettingsDialog *self)
     adw_spin_row_update(self->scroll_row);
   if (self->hold_delay_row != NULL)
     adw_spin_row_update(self->hold_delay_row);
+  if (self->vibration_intensity_row != NULL)
+    adw_spin_row_update(self->vibration_intensity_row);
+  self->committing_spins = false;
 }
 
 static void
@@ -767,6 +778,86 @@ on_hold_delay_changed(GObject *object,
   cb_application_mark_config_dirty(self->app);
 }
 
+/* ── Global Vibration Settings ─────────────────────────────────────────────── */
+
+static void
+sync_vibration_row_sensitivity(CbSettingsDialog *self, bool enabled)
+{
+  if (self->vibration_intensity_row != NULL)
+    gtk_widget_set_sensitive(GTK_WIDGET(self->vibration_intensity_row), enabled);
+  if (self->vibration_system_row != NULL)
+    gtk_widget_set_sensitive(GTK_WIDGET(self->vibration_system_row), enabled);
+}
+
+static void
+on_vibration_enabled_changed(GObject *object G_GNUC_UNUSED,
+                             GParamSpec *pspec G_GNUC_UNUSED,
+                             gpointer user_data)
+{
+  CbSettingsDialog *self = CB_SETTINGS_DIALOG(user_data);
+  if (self->syncing_ui || self->app == NULL)
+    return;
+
+  CbAppConfig *cfg = cb_application_get_config(self->app);
+  if (cfg == NULL)
+    return;
+
+  bool enabled = adw_switch_row_get_active(self->vibration_enabled_row) != FALSE;
+  cb_app_config_set_vibration_enabled(cfg, enabled);
+  cb_application_mark_config_dirty(self->app);
+  sync_vibration_row_sensitivity(self, enabled);
+
+  if (!enabled) {
+    cb_application_stop_vibration(self->app);
+  } else if (!self->is_closed) {
+    cb_application_trigger_haptic_preview(self->app,
+                                          CB_HAPTIC_MEDIUM,
+                                          CB_HAPTIC_PATTERN_TEST);
+  }
+}
+
+static void
+on_vibration_intensity_changed(GObject *object,
+                               GParamSpec *pspec G_GNUC_UNUSED,
+                               gpointer user_data)
+{
+  CbSettingsDialog *self = CB_SETTINGS_DIALOG(user_data);
+  if (self->syncing_ui || self->app == NULL)
+    return;
+
+  CbAppConfig *cfg = cb_application_get_config(self->app);
+  if (cfg == NULL)
+    return;
+
+  int intensity = (int)llround(adw_spin_row_get_value(ADW_SPIN_ROW(object)));
+  cb_app_config_set_vibration_intensity(cfg, intensity);
+  cb_application_mark_config_dirty(self->app);
+
+  if (!self->is_closed && !self->committing_spins) {
+    cb_application_trigger_haptic_preview(self->app,
+                                          CB_HAPTIC_MEDIUM,
+                                          CB_HAPTIC_PATTERN_TEST);
+  }
+}
+
+static void
+on_vibration_system_changed(GObject *object G_GNUC_UNUSED,
+                            GParamSpec *pspec G_GNUC_UNUSED,
+                            gpointer user_data)
+{
+  CbSettingsDialog *self = CB_SETTINGS_DIALOG(user_data);
+  if (self->syncing_ui || self->app == NULL)
+    return;
+
+  CbAppConfig *cfg = cb_application_get_config(self->app);
+  if (cfg == NULL)
+    return;
+
+  bool enabled = adw_switch_row_get_active(self->vibration_system_row) != FALSE;
+  cb_app_config_set_vibration_system_feedback(cfg, enabled);
+  cb_application_mark_config_dirty(self->app);
+}
+
 /* ── General: Run in Background ────────────────────────────────────────────── */
 
 typedef struct {
@@ -954,6 +1045,26 @@ rebuild_profile_rows(CbSettingsDialog *self, const CbAppConfig *cfg)
 }
 
 void
+cb_settings_dialog_sync_controller_status(CbSettingsDialog *self)
+{
+  g_return_if_fail(CB_IS_SETTINGS_DIALOG(self));
+  if (self->vibration_group == NULL || self->app == NULL)
+    return;
+
+  CbGamepadManager *gm = cb_application_get_gamepad_manager(self->app);
+  CbGamepadInfo info;
+  if (gm != NULL && cb_gamepad_manager_get_active_info(gm, &info) && !info.caps.has_rumble) {
+    g_autofree char *desc = g_markup_printf_escaped(
+      "Global haptic feedback settings (%s does not report rumble support)",
+      (info.name != NULL && *info.name != '\0') ? info.name : "Current controller");
+    adw_preferences_group_set_description(self->vibration_group, desc);
+  } else {
+    adw_preferences_group_set_description(self->vibration_group,
+                                          "Global haptic feedback settings");
+  }
+}
+
+void
 cb_settings_dialog_sync(CbSettingsDialog *self)
 {
   g_return_if_fail(CB_IS_SETTINGS_DIALOG(self));
@@ -981,6 +1092,14 @@ cb_settings_dialog_sync(CbSettingsDialog *self)
     adw_spin_row_set_value(self->scroll_delay_row, round(mapping->scroll_repeat_delay_ms));
     adw_spin_row_set_value(self->scroll_row, round(mapping->scroll_rate));
     adw_spin_row_set_value(self->hold_delay_row, round(mapping->hold_delay_ms));
+  }
+
+  if (self->vibration_enabled_row != NULL) {
+    adw_switch_row_set_active(self->vibration_enabled_row, cfg->vibration_enabled);
+    adw_spin_row_set_value(self->vibration_intensity_row, cfg->vibration_intensity);
+    adw_switch_row_set_active(self->vibration_system_row, cfg->vibration_system_feedback);
+    sync_vibration_row_sensitivity(self, cfg->vibration_enabled);
+    cb_settings_dialog_sync_controller_status(self);
   }
 
   if (self->background_row != NULL) {
@@ -1157,7 +1276,47 @@ cb_settings_dialog_init(CbSettingsDialog *self)
   adw_preferences_group_add(self->input_group, hold_delay_row);
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), self->input_group);
 
-  /* Group 3: General (app-wide settings) */
+  /* Group 3: Global Vibration Settings */
+  GtkWidget *vib_group = adw_preferences_group_new();
+  adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(vib_group), "Vibration");
+  adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(vib_group),
+                                        "Global haptic feedback settings");
+  self->vibration_group = ADW_PREFERENCES_GROUP(vib_group);
+
+  GtkWidget *vib_enable_row = adw_switch_row_new();
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(vib_enable_row),
+                                "Enable Vibration");
+  adw_action_row_set_subtitle(ADW_ACTION_ROW(vib_enable_row),
+                              "Allow tactile controller feedback for actions and events");
+  self->vibration_enabled_row = ADW_SWITCH_ROW(vib_enable_row);
+
+  GtkWidget *vib_intensity_row = adw_spin_row_new_with_range(
+    CB_VIBRATION_INTENSITY_MIN, CB_VIBRATION_INTENSITY_MAX, 5.0);
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(vib_intensity_row),
+                                "Intensity (%)");
+  adw_action_row_set_subtitle(ADW_ACTION_ROW(vib_intensity_row),
+                              "Master strength multiplier for all vibration effects");
+  cb_spin_row_attach_reset_button(ADW_SPIN_ROW(vib_intensity_row),
+                                  CB_VIBRATION_INTENSITY_DEFAULT,
+                                  0.5,
+                                  "Reset to default (75%)");
+  self->vibration_intensity_row = ADW_SPIN_ROW(vib_intensity_row);
+
+  GtkWidget *vib_sys_row = adw_switch_row_new();
+  adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(vib_sys_row), FALSE);
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(vib_sys_row),
+                                "Portal & Profile Feedback");
+  adw_action_row_set_subtitle(
+    ADW_ACTION_ROW(vib_sys_row),
+    "Vibrate when translation activates or the active profile changes");
+  self->vibration_system_row = ADW_SWITCH_ROW(vib_sys_row);
+
+  adw_preferences_group_add(self->vibration_group, vib_enable_row);
+  adw_preferences_group_add(self->vibration_group, vib_intensity_row);
+  adw_preferences_group_add(self->vibration_group, vib_sys_row);
+  adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), self->vibration_group);
+
+  /* Group 4: General (app-wide settings) */
   GtkWidget *general_group = adw_preferences_group_new();
   adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(general_group), "General");
 
@@ -1183,6 +1342,12 @@ cb_settings_dialog_init(CbSettingsDialog *self)
                    G_CALLBACK(on_scroll_rate_changed), self);
   g_signal_connect(hold_delay_row, "notify::value",
                    G_CALLBACK(on_hold_delay_changed), self);
+  g_signal_connect(vib_enable_row, "notify::active",
+                   G_CALLBACK(on_vibration_enabled_changed), self);
+  g_signal_connect(vib_intensity_row, "notify::value",
+                   G_CALLBACK(on_vibration_intensity_changed), self);
+  g_signal_connect(vib_sys_row, "notify::active",
+                   G_CALLBACK(on_vibration_system_changed), self);
   g_signal_connect(bg_row, "notify::active",
                    G_CALLBACK(on_background_switch_changed), self);
 

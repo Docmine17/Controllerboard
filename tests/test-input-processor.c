@@ -584,6 +584,56 @@ test_tilt_calibration_spherical_and_hysteresis(void)
   g_assert_cmpfloat(fabs(state.tilt_pitch_deg), <, 1.0);
 }
 
+static void
+test_precision_scroll_stick_mode(void)
+{
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  g_assert_true(cb_mapping_config_set_stick_mode(&mapping, CB_STICK_RIGHT, CB_STICK_MODE_SCROLL));
+  g_assert_true(cb_mapping_config_set_stick_params(&mapping, CB_STICK_RIGHT, 0.20, 0.50, 900.0, 2.0));
+  g_assert_true(cb_mapping_config_set_stick_scroll_params(&mapping, CB_STICK_RIGHT, 800.0, 2.0, false, false));
+
+  CbRawGamepadState raw = {0};
+  CbProcessedInputState state = {0};
+
+  /* Inside deadzone -> zero scroll velocity and no directional activations */
+  raw.stick_x[1] = 0.12;
+  raw.stick_y[1] = -0.10;
+  cb_input_processor_process(&mapping, &raw, NULL, &state);
+  g_assert_cmpfloat_with_epsilon(state.scroll_vx, 0.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(state.scroll_vy, 0.0, 1e-6);
+  g_assert_false(state.active[CB_INPUT_RSTICK_UP]);
+  g_assert_false(state.active[CB_INPUT_RSTICK_DOWN]);
+
+  /* Full deflection down (+Y) -> +800 px/s vertical, 0 horizontal, directional stays false */
+  raw.stick_x[1] = 0.0;
+  raw.stick_y[1] = 1.0;
+  cb_input_processor_process(&mapping, &raw, &state, &state);
+  g_assert_cmpfloat_with_epsilon(state.scroll_vx, 0.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(state.scroll_vy, 800.0, 1e-3);
+  g_assert_cmpfloat_with_epsilon(state.mouse_vy, 0.0, 1e-6);
+  g_assert_false(state.active[CB_INPUT_RSTICK_DOWN]);
+
+  /* Halfway beyond deadzone (0.60 -> scaled = 0.5, curve 2.0 -> 0.25 * 800 = 200 px/s) */
+  raw.stick_x[1] = 0.60;
+  raw.stick_y[1] = 0.0;
+  cb_input_processor_process(&mapping, &raw, &state, &state);
+  g_assert_cmpfloat_with_epsilon(state.scroll_vx, 200.0, 1e-3);
+  g_assert_cmpfloat_with_epsilon(state.scroll_vy, 0.0, 1e-6);
+
+  /* Square-gate diagonal (1.0, 1.0) normalized so total speed == 800 px/s */
+  raw.stick_x[1] = 1.0;
+  raw.stick_y[1] = 1.0;
+  cb_input_processor_process(&mapping, &raw, &state, &state);
+  g_assert_cmpfloat_with_epsilon(hypot(state.scroll_vx, state.scroll_vy), 800.0, 1e-3);
+
+  /* Invert X and Y flips both signs */
+  g_assert_true(cb_mapping_config_set_stick_scroll_params(&mapping, CB_STICK_RIGHT, 800.0, 2.0, true, true));
+  cb_input_processor_process(&mapping, &raw, &state, &state);
+  g_assert_cmpfloat(state.scroll_vx, <, -500.0);
+  g_assert_cmpfloat(state.scroll_vy, <, -500.0);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -598,6 +648,7 @@ main(int argc, char *argv[])
   g_test_add_func("/input/gyro_modes_axes_and_deadzone", test_gyro_modes_axes_and_deadzone);
   g_test_add_func("/input/tilt_calibration_spherical_and_hysteresis",
                   test_tilt_calibration_spherical_and_hysteresis);
+  g_test_add_func("/input/precision_scroll_stick_mode", test_precision_scroll_stick_mode);
 
   return g_test_run();
 }

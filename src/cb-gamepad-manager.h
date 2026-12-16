@@ -17,6 +17,7 @@ typedef struct {
   bool has_gyro;
   bool has_accel;
   int touchpad_count;
+  bool has_rumble;
 } CbGamepadCapabilities;
 
 typedef struct {
@@ -54,5 +55,11 @@ bool cb_gamepad_manager_get_active_info(CbGamepadManager *self,
 bool cb_gamepad_manager_set_active_id(CbGamepadManager *self, uint32_t id);
 
 const CbRawGamepadState *cb_gamepad_manager_get_last_state(CbGamepadManager *self);
+
+bool cb_gamepad_manager_rumble(CbGamepadManager *self,
+                               uint16_t low_freq,
+                               uint16_t high_freq,
+                               uint32_t duration_ms);
+void cb_gamepad_manager_stop_rumble(CbGamepadManager *self);
 
 G_END_DECLS

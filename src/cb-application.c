@@ -6,6 +6,7 @@
 #include <string.h>
 
 #define CB_TRANSLATION_TICK_MS 8 /* ~125 Hz for smooth pointer motion & scroll repeat */
+#define CB_HAPTIC_PREVIEW_THROTTLE_US 120000 /* 120 ms throttle for Settings/UI previews */
 
 struct _CbApplication {
   AdwApplication parent_instance;
@@ -34,6 +35,10 @@ struct _CbApplication {
 
   guint tick_source_id;
   int64_t last_tick_us;
+
+  bool portal_was_active;
+  int64_t last_haptic_preview_us;
+  bool suppress_profile_haptic;
 };
 
 G_DEFINE_FINAL_TYPE(CbApplication, cb_application, ADW_TYPE_APPLICATION)
@@ -195,6 +200,15 @@ on_gamepad_active_changed(CbGamepadManager *manager, gpointer user_data)
 }
 
 static void
+on_translator_haptic(void *user_data,
+                     CbHapticStrength strength,
+                     CbHapticPattern pattern)
+{
+  CbApplication *self = CB_APPLICATION(user_data);
+  cb_application_trigger_haptic(self, strength, pattern);
+}
+
+static void
 on_gamepad_state_updated(CbGamepadManager *manager G_GNUC_UNUSED,
                          const CbRawGamepadState *raw,
                          gpointer user_data)
@@ -207,6 +221,9 @@ on_gamepad_state_updated(CbGamepadManager *manager G_GNUC_UNUSED,
   if (mapping == NULL)
     return;
 
+  bool prev_gyro_active = self->processed_state.gyro_active;
+  bool prev_gyro_toggled = self->processed_state.gyro_toggled;
+
   cb_input_processor_process(mapping,
                              raw,
                              &self->processed_state,
@@ -216,6 +233,28 @@ on_gamepad_state_updated(CbGamepadManager *manager G_GNUC_UNUSED,
     cb_translator_update(&self->translator,
                          mapping,
                          &self->processed_state);
+
+    /* Gyro activation/deactivation haptic feedback */
+    if (raw != NULL && raw->gyro_valid && mapping->gyro.haptic != CB_HAPTIC_OFF) {
+      CbGyroMode gmode = mapping->gyro.mode;
+      if (gmode == CB_GYRO_MODE_TOGGLE) {
+        if (!prev_gyro_toggled && self->processed_state.gyro_toggled) {
+          cb_application_trigger_haptic(self,
+                                        mapping->gyro.haptic,
+                                        CB_HAPTIC_PATTERN_GYRO_ON);
+        } else if (prev_gyro_toggled && !self->processed_state.gyro_toggled) {
+          cb_application_trigger_haptic(self,
+                                        mapping->gyro.haptic,
+                                        CB_HAPTIC_PATTERN_GYRO_OFF);
+        }
+      } else if (gmode == CB_GYRO_MODE_HOLD || gmode == CB_GYRO_MODE_LONG_PRESS) {
+        if (!prev_gyro_active && self->processed_state.gyro_active) {
+          cb_application_trigger_haptic(self,
+                                        mapping->gyro.haptic,
+                                        CB_HAPTIC_PATTERN_GYRO_ON);
+        }
+      }
+    }
   }
 
   CbWindow *win = get_cb_window(self);
@@ -233,16 +272,27 @@ on_portal_state_changed(CbPortalBackend *backend G_GNUC_UNUSED,
 {
   CbApplication *self = CB_APPLICATION(user_data);
   CbPortalState state = (CbPortalState)new_state;
+  bool is_active = (state == CB_PORTAL_STATE_ACTIVE_EIS ||
+                    state == CB_PORTAL_STATE_ACTIVE_DBUS);
 
-  if (state == CB_PORTAL_STATE_ACTIVE_EIS || state == CB_PORTAL_STATE_ACTIVE_DBUS) {
+  if (is_active) {
     /* Sync resting state without firing presses for already-held buttons */
     cb_translator_sync_without_emitting(&self->translator, &self->processed_state);
     if (!self->translation_paused)
       start_tick_timer(self);
+    if (!self->portal_was_active &&
+        self->config != NULL &&
+        self->config->vibration_enabled &&
+        self->config->vibration_system_feedback) {
+      cb_application_trigger_haptic(self,
+                                    CB_HAPTIC_MEDIUM,
+                                    CB_HAPTIC_PATTERN_PORTAL_ACTIVE);
+    }
   } else {
     stop_tick_timer(self);
     cb_translator_reset_state(&self->translator);
   }
+  self->portal_was_active = is_active;
 
   update_background_status(self);
 
@@ -348,6 +398,7 @@ cb_application_startup(GApplication *app)
   CbInputSink sink = {0};
   cb_portal_backend_get_sink(self->portal_backend, &sink);
   cb_translator_init(&self->translator, &sink, self->portal_backend);
+  cb_translator_set_haptic_callback(&self->translator, on_translator_haptic, self);
 
   self->portal_state_id = g_signal_connect(self->portal_backend,
                                            "state-changed",
@@ -641,8 +692,14 @@ cb_application_command_line(GApplication *app,
 
   /* 4. Apply --profile FIRST so invalid names fail without flashing a window */
   if (profile_name != NULL) {
+    bool immediate_exit = (!is_remote && opt_disable);
+    if (immediate_exit)
+      self->suppress_profile_haptic = true;
     g_autoptr(GError) error = NULL;
-    if (!cb_application_select_profile_by_name(self, profile_name, &error)) {
+    bool ok = cb_application_select_profile_by_name(self, profile_name, &error);
+    if (immediate_exit)
+      self->suppress_profile_haptic = false;
+    if (!ok) {
       g_application_command_line_printerr(
         cmdline,
         "Error: %s\n",
@@ -846,6 +903,61 @@ cb_application_release_all_inputs(CbApplication *self)
   sync_latched_ui(self);
 }
 
+void
+cb_application_trigger_haptic(CbApplication *self,
+                              CbHapticStrength strength,
+                              CbHapticPattern pattern)
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+  if (self->config == NULL || !self->config->vibration_enabled ||
+      strength == CB_HAPTIC_OFF || self->gamepad_manager == NULL) {
+    return;
+  }
+
+  uint16_t low = 0;
+  uint16_t high = 0;
+  uint32_t dur_ms = 0;
+  if (!cb_compute_rumble_params(strength,
+                                pattern,
+                                self->config->vibration_intensity,
+                                &low,
+                                &high,
+                                &dur_ms)) {
+    return;
+  }
+
+  cb_gamepad_manager_rumble(self->gamepad_manager, low, high, dur_ms);
+}
+
+void
+cb_application_trigger_haptic_preview(CbApplication *self,
+                                      CbHapticStrength strength,
+                                      CbHapticPattern pattern)
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+  if (self->config == NULL || !self->config->vibration_enabled ||
+      strength == CB_HAPTIC_OFF) {
+    return;
+  }
+
+  int64_t now_us = g_get_monotonic_time();
+  if (self->last_haptic_preview_us > 0 &&
+      (now_us - self->last_haptic_preview_us) < CB_HAPTIC_PREVIEW_THROTTLE_US) {
+    return;
+  }
+  self->last_haptic_preview_us = now_us;
+
+  cb_application_trigger_haptic(self, strength, pattern);
+}
+
+void
+cb_application_stop_vibration(CbApplication *self)
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+  if (self->gamepad_manager != NULL)
+    cb_gamepad_manager_stop_rumble(self->gamepad_manager);
+}
+
 static bool
 raw_activation_is_down(const CbMappingConfig *mapping,
                        const CbRawGamepadState *raw,
@@ -1033,6 +1145,14 @@ cb_application_select_profile_index(CbApplication *self,
   reprocess_after_profile_switch(self);
   update_background_status(self);
   save_config_or_warn(self);
+
+  if (!self->suppress_profile_haptic &&
+      self->config->vibration_enabled &&
+      self->config->vibration_system_feedback) {
+    cb_application_trigger_haptic(self,
+                                  CB_HAPTIC_MEDIUM,
+                                  CB_HAPTIC_PATTERN_PROFILE_SWITCH);
+  }
   return true;
 }
 

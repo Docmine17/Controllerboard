@@ -14,6 +14,7 @@ typedef struct {
   CbGamepadCapabilities caps;
   SDL_SensorType gyro_sensor_type;
   SDL_SensorType accel_sensor_type;
+  bool rumble_active;
 } CbGamepadDevice;
 
 typedef struct {
@@ -124,7 +125,8 @@ cb_gamepad_capabilities_equal(const CbGamepadCapabilities *a,
   return a->extra_button_mask == b->extra_button_mask &&
          a->has_gyro == b->has_gyro &&
          a->has_accel == b->has_accel &&
-         a->touchpad_count == b->touchpad_count;
+         a->touchpad_count == b->touchpad_count &&
+         a->has_rumble == b->has_rumble;
 }
 
 static SDL_SensorType
@@ -174,6 +176,21 @@ probe_device_capabilities(CbGamepadDevice *dev)
 
   int tp_count = SDL_GetNumGamepadTouchpads(dev->handle);
   dev->caps.touchpad_count = (tp_count > 0) ? tp_count : 0;
+
+  SDL_PropertiesID props = SDL_GetGamepadProperties(dev->handle);
+  dev->caps.has_rumble = (props != 0) &&
+    SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+}
+
+static void
+stop_device_rumble(CbGamepadDevice *dev)
+{
+  if (dev == NULL || dev->handle == NULL)
+    return;
+
+  if (SDL_GamepadConnected(dev->handle) && (dev->caps.has_rumble || dev->rumble_active))
+    SDL_RumbleGamepad(dev->handle, 0, 0, 0);
+  dev->rumble_active = false;
 }
 
 static void
@@ -211,6 +228,7 @@ gamepad_device_free(gpointer data)
     return;
 
   if (dev->handle != NULL) {
+    stop_device_rumble(dev);
     apply_device_sensors(dev, false, false);
     SDL_CloseGamepad(dev->handle);
   }
@@ -762,6 +780,10 @@ cb_gamepad_manager_set_active_id(CbGamepadManager *self, uint32_t id)
   if (find_device_by_id(self, (SDL_JoystickID)id, NULL) == NULL)
     return false;
 
+  CbGamepadDevice *old_dev = find_device_by_id(self, self->active_id, NULL);
+  if (old_dev != NULL)
+    stop_device_rumble(old_dev);
+
   /* Release any held logical inputs before switching active controller */
   emit_zero_state(self);
   self->active_id = (SDL_JoystickID)id;
@@ -776,4 +798,39 @@ cb_gamepad_manager_get_last_state(CbGamepadManager *self)
 {
   g_return_val_if_fail(CB_IS_GAMEPAD_MANAGER(self), NULL);
   return &self->last_raw_state;
+}
+
+bool
+cb_gamepad_manager_rumble(CbGamepadManager *self,
+                          uint16_t low_freq,
+                          uint16_t high_freq,
+                          uint32_t duration_ms)
+{
+  g_return_val_if_fail(CB_IS_GAMEPAD_MANAGER(self), false);
+
+  if (!self->sdl_initialized || self->active_id == 0 || self->devices == NULL)
+    return false;
+
+  CbGamepadDevice *dev = find_device_by_id(self, self->active_id, NULL);
+  if (dev == NULL || dev->handle == NULL || !SDL_GamepadConnected(dev->handle))
+    return false;
+
+  bool ok = SDL_RumbleGamepad(dev->handle, low_freq, high_freq, duration_ms);
+  if (ok)
+    dev->rumble_active = ((low_freq > 0 || high_freq > 0) && duration_ms > 0);
+  return ok;
+}
+
+void
+cb_gamepad_manager_stop_rumble(CbGamepadManager *self)
+{
+  g_return_if_fail(CB_IS_GAMEPAD_MANAGER(self));
+
+  if (!self->sdl_initialized || self->devices == NULL)
+    return;
+
+  for (guint i = 0; i < self->devices->len; i++) {
+    CbGamepadDevice *dev = g_ptr_array_index(self->devices, i);
+    stop_device_rumble(dev);
+  }
 }

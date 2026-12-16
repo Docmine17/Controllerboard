@@ -130,20 +130,29 @@ update_stick_bar(CbWindow *self)
       self->lstick_mode_btn == NULL ||
       self->rstick_mode_btn == NULL)
     return;
-  bool l_mouse = (m->sticks[CB_STICK_LEFT].mode == CB_STICK_MODE_MOUSE);
-  bool r_mouse = (m->sticks[CB_STICK_RIGHT].mode == CB_STICK_MODE_MOUSE);
+  CbStickMode l_mode = m->sticks[CB_STICK_LEFT].mode;
+  CbStickMode r_mode = m->sticks[CB_STICK_RIGHT].mode;
 
-  gtk_button_set_label(self->lstick_mode_btn,
-                       l_mouse ? "Left Stick: Mouse" : "Left Stick: Directional");
-  gtk_button_set_label(self->rstick_mode_btn,
-                       r_mouse ? "Right Stick: Mouse" : "Right Stick: Directional");
+  const char *l_label = (l_mode == CB_STICK_MODE_MOUSE)
+                          ? "Left Stick: Mouse"
+                          : (l_mode == CB_STICK_MODE_SCROLL)
+                              ? "Left Stick: Scroll"
+                              : "Left Stick: Directional";
+  const char *r_label = (r_mode == CB_STICK_MODE_MOUSE)
+                          ? "Right Stick: Mouse"
+                          : (r_mode == CB_STICK_MODE_SCROLL)
+                              ? "Right Stick: Scroll"
+                              : "Right Stick: Directional";
 
-  if (l_mouse)
+  gtk_button_set_label(self->lstick_mode_btn, l_label);
+  gtk_button_set_label(self->rstick_mode_btn, r_label);
+
+  if (l_mode != CB_STICK_MODE_DIRECTIONAL)
     gtk_widget_add_css_class(GTK_WIDGET(self->lstick_mode_btn), "suggested-action");
   else
     gtk_widget_remove_css_class(GTK_WIDGET(self->lstick_mode_btn), "suggested-action");
 
-  if (r_mouse)
+  if (r_mode != CB_STICK_MODE_DIRECTIONAL)
     gtk_widget_add_css_class(GTK_WIDGET(self->rstick_mode_btn), "suggested-action");
   else
     gtk_widget_remove_css_class(GTK_WIDGET(self->rstick_mode_btn), "suggested-action");
@@ -339,6 +348,21 @@ on_nested_binding_dialog_closed(AdwDialog *dialog, gpointer user_data)
 }
 
 static void
+on_dialog_haptic_preview(GObject *dialog G_GNUC_UNUSED,
+                         int strength,
+                         int pattern,
+                         gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  CbApplication *app = get_cb_app(self);
+  if (app != NULL) {
+    cb_application_trigger_haptic_preview(app,
+                                          (CbHapticStrength)strength,
+                                          (CbHapticPattern)pattern);
+  }
+}
+
+static void
 on_nested_input_selected(AdwDialog *parent G_GNUC_UNUSED,
                          int input_id,
                          gpointer user_data)
@@ -357,6 +381,11 @@ on_nested_input_selected(AdwDialog *parent G_GNUC_UNUSED,
   g_signal_connect_object(dialog,
                           "changed",
                           G_CALLBACK(on_binding_dialog_changed),
+                          self,
+                          0);
+  g_signal_connect_object(dialog,
+                          "haptic-preview",
+                          G_CALLBACK(on_dialog_haptic_preview),
                           self,
                           0);
   g_signal_connect_object(dialog,
@@ -442,6 +471,11 @@ open_sensors_dialog(CbWindow *self)
                           G_CALLBACK(on_nested_input_selected),
                           self,
                           0);
+  g_signal_connect_object(dialog,
+                          "haptic-preview",
+                          G_CALLBACK(on_dialog_haptic_preview),
+                          self,
+                          0);
   present_tracked_dialog(self, dialog, true, false, true);
   push_state_to_active_dialog(self);
 }
@@ -462,6 +496,11 @@ on_controller_input_clicked(CbControllerView *view G_GNUC_UNUSED,
   g_signal_connect_object(dialog,
                           "changed",
                           G_CALLBACK(on_binding_dialog_changed),
+                          self,
+                          0);
+  g_signal_connect_object(dialog,
+                          "haptic-preview",
+                          G_CALLBACK(on_dialog_haptic_preview),
                           self,
                           0);
   /* Pause live injection while binding dialog is open to prevent stray keypresses */
@@ -673,6 +712,9 @@ sync_active_controller(CbWindow *self)
     /* Close controller-dependent editor dialogs if all controllers disconnect */
     close_controller_dialogs(self);
   }
+
+  if (self->active_dialog != NULL && CB_IS_SETTINGS_DIALOG(self->active_dialog))
+    cb_settings_dialog_sync_controller_status(CB_SETTINGS_DIALOG(self->active_dialog));
 
   CbApplication *app = get_cb_app(self);
   if (app != NULL && cb_application_get_portal_backend(app) != NULL) {

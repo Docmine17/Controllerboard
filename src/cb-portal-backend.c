@@ -4,6 +4,7 @@
 #include <gio/gunixfdlist.h>
 #include <glib-unix.h>
 #include <libei-1.0/libei.h>
+#include <math.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -65,6 +66,10 @@ struct _CbPortalBackend {
   guint ei_source_id;
   uint32_t ei_sequence;
   GPtrArray *ei_devices; /* element-type: EiTrackedDevice* */
+
+  /* D-Bus smooth scroll axis tracking (finish=true ends both axes) */
+  bool dbus_scroll_active_x;
+  bool dbus_scroll_active_y;
 };
 
 enum {
@@ -251,6 +256,8 @@ cleanup_internal(CbPortalBackend *self, bool send_stop_emulating, bool close_req
   close_portal_session(self);
   g_clear_pointer(&self->pending_restore_token, g_free);
   self->sent_restore_token = false;
+  self->dbus_scroll_active_x = false;
+  self->dbus_scroll_active_y = false;
   g_weak_ref_set(&self->parent_window_ref, NULL);
 }
 
@@ -1061,6 +1068,107 @@ sink_send_scroll(void *user_data, CbScrollDir dir, int steps)
   }
 }
 
+static void
+sink_send_scroll_delta(void *user_data, double dx, double dy)
+{
+  CbPortalBackend *self = CB_PORTAL_BACKEND(user_data);
+  if (!isfinite(dx) || !isfinite(dy) || (dx == 0.0 && dy == 0.0))
+    return;
+
+  if (self->state == CB_PORTAL_STATE_ACTIVE_EIS && self->ei != NULL) {
+    struct ei_device *dev = find_emulating_device_with_cap(self, EI_DEVICE_CAP_SCROLL);
+    if (dev != NULL) {
+      ei_device_scroll_delta(dev, dx, dy);
+      ei_device_frame(dev, ei_now(self->ei));
+    }
+    return;
+  }
+
+  if (self->state == CB_PORTAL_STATE_ACTIVE_DBUS &&
+      self->bus != NULL &&
+      self->session_handle != NULL &&
+      (self->granted_devices & PORTAL_DEVICE_POINTER)) {
+    if (dx != 0.0)
+      self->dbus_scroll_active_x = true;
+    if (dy != 0.0)
+      self->dbus_scroll_active_y = true;
+
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE_VARDICT);
+    g_dbus_connection_call(self->bus,
+                           PORTAL_BUS_NAME,
+                           PORTAL_OBJECT_PATH,
+                           PORTAL_RD_IFACE,
+                           "NotifyPointerAxis",
+                           g_variant_new("(oa{sv}dd)",
+                                         self->session_handle,
+                                         &opts,
+                                         dx,
+                                         dy),
+                           NULL,
+                           G_DBUS_CALL_FLAGS_NONE,
+                           -1,
+                           NULL,
+                           NULL,
+                           NULL);
+  }
+}
+
+static void
+sink_send_scroll_stop(void *user_data, bool stop_x, bool stop_y, bool cancel)
+{
+  CbPortalBackend *self = CB_PORTAL_BACKEND(user_data);
+  if (!stop_x && !stop_y)
+    return;
+
+  if (self->state == CB_PORTAL_STATE_ACTIVE_EIS && self->ei != NULL) {
+    struct ei_device *dev = find_emulating_device_with_cap(self, EI_DEVICE_CAP_SCROLL);
+    if (dev != NULL) {
+      if (cancel)
+        ei_device_scroll_cancel(dev, stop_x, stop_y);
+      else
+        ei_device_scroll_stop(dev, stop_x, stop_y);
+      ei_device_frame(dev, ei_now(self->ei));
+    }
+    return;
+  }
+
+  if (self->state == CB_PORTAL_STATE_ACTIVE_DBUS &&
+      self->bus != NULL &&
+      self->session_handle != NULL &&
+      (self->granted_devices & PORTAL_DEVICE_POINTER)) {
+    bool was_any_active = self->dbus_scroll_active_x || self->dbus_scroll_active_y;
+    if (stop_x)
+      self->dbus_scroll_active_x = false;
+    if (stop_y)
+      self->dbus_scroll_active_y = false;
+
+    /* D-Bus NotifyPointerAxis finish=true ends both axes; only emit once both stopped */
+    if (!was_any_active || self->dbus_scroll_active_x || self->dbus_scroll_active_y)
+      return;
+
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&opts, "{sv}", "finish", g_variant_new_boolean(TRUE));
+    g_dbus_connection_call(self->bus,
+                           PORTAL_BUS_NAME,
+                           PORTAL_OBJECT_PATH,
+                           PORTAL_RD_IFACE,
+                           "NotifyPointerAxis",
+                           g_variant_new("(oa{sv}dd)",
+                                         self->session_handle,
+                                         &opts,
+                                         0.0,
+                                         0.0),
+                           NULL,
+                           G_DBUS_CALL_FLAGS_NONE,
+                           -1,
+                           NULL,
+                           NULL,
+                           NULL);
+  }
+}
+
 /* --- GObject lifecycle & public API --- */
 
 static void
@@ -1198,4 +1306,6 @@ cb_portal_backend_get_sink(CbPortalBackend *self, CbInputSink *out_sink)
   out_sink->send_mouse_button = sink_send_mouse_button;
   out_sink->send_pointer_motion = sink_send_pointer_motion;
   out_sink->send_scroll = sink_send_scroll;
+  out_sink->send_scroll_delta = sink_send_scroll_delta;
+  out_sink->send_scroll_stop = sink_send_scroll_stop;
 }

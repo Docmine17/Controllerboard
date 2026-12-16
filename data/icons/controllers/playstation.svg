@@ -9,65 +9,79 @@
     .cb-glyph { fill: none; stroke: rgba(36, 36, 44, 0.58); stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round; }
     .cb-glyph-fill { fill: rgba(36, 36, 44, 0.48); stroke: none; }
   </style>
+
   <!-- Triggers (L2 / R2) -->
-  <path id="btn-l2" class="cb-bumper" d="M 144 83 C 146 65 152 54 163 54 L 177 54 C 188 54 194 65 196 81 Z"/>
-  <path id="btn-r2" class="cb-bumper" d="M 456 83 C 454 65 448 54 437 54 L 423 54 C 412 54 406 65 404 81 Z"/>
+  <path id="btn-l2" class="cb-bumper" d="M 138.7,84.8 C 141.5,69 148,58 159.5,57 C 164,56.6 168.5,56.6 173,57 C 183,58 187.5,66.5 189.8,78.8 C 181.4,76.2 169.7,76.0 158.0,77.5 C 150.0,78.5 143.6,81.1 138.7,84.8 Z"/>
+  <path id="btn-r2" class="cb-bumper" d="M 461.3,84.8 C 458.5,69 452,58 440.5,57 C 436,56.6 431.5,56.6 427,57 C 417,58 412.5,66.5 410.2,78.8 C 418.6,76.2 430.3,76.0 442.0,77.5 C 450.0,78.5 456.4,81.1 461.3,84.8 Z"/>
 
   <!-- Bumpers (L1 / R1) -->
-  <path id="btn-l1" class="cb-bumper" d="M 124 108 C 127 88 140 76 164 76 L 186 76 C 204 76 215 84 220 99 L 220 101 C 202 100 184 99 168 99 C 148 99 134 103 124 108 Z"/>
-  <path id="btn-r1" class="cb-bumper" d="M 476 108 C 473 88 460 76 436 76 L 414 76 C 396 76 385 84 380 99 L 380 101 C 398 100 416 99 432 99 C 452 99 466 103 476 108 Z"/>
+  <path id="btn-l1" class="cb-bumper" d="M 126.1,106.2 C 129,91 139,80 158,77.5 C 173,75.6 188,76.5 196,81.5 C 199.5,83.8 200.5,88 199.5,92.5 L 188.0,92.5 C 163.4,92.5 141.5,94.9 126.1,106.2 Z"/>
+  <path id="btn-r1" class="cb-bumper" d="M 473.9,106.2 C 471,91 461,80 442,77.5 C 427,75.6 412,76.5 404,81.5 C 400.5,83.8 399.5,88 400.5,92.5 L 412.0,92.5 C 436.6,92.5 458.5,94.9 473.9,106.2 Z"/>
 
   <!-- Main DualSense Body Silhouette -->
-  <path class="cb-body" d="M 300 98 L 368 98 C 394 98 412 95 432 95 C 464 95 488 110 498 144 C 508 178 518 242 518 286 C 518 324 506 358 486 358 C 466 358 456 344 442 322 C 428 300 414 298 382 298 C 350 298 328 295 300 295 C 272 295 250 298 218 298 C 186 298 172 300 158 322 C 144 344 134 358 114 358 C 94 358 82 324 82 286 C 82 242 92 178 102 144 C 112 110 136 95 168 95 C 188 95 206 98 232 98 Z"/>
+  <path class="cb-body" d="M 300,86 C 334,86 364,88 387,92 C 394,93.2 401,92.5 412,92.5 C 442,92.5 468,96 483,115 C 497,134 510,183 516,232 C 520,264 521,292 516,318 C 511,344 498,362 480,362 C 465,362 456,353 446,334 C 434,311 426,294 416,286 C 407,279 396,279 374,279 L 226,279 C 204,279 193,279 184,286 C 174,294 166,311 154,334 C 144,353 135,362 120,362 C 102,362 89,344 84,318 C 79,292 80,264 84,232 C 90,183 103,134 117,115 C 132,96 158,92.5 188,92.5 C 199,92.5 206,93.2 213,92 C 236,88 266,86 300,86 Z"/>
 
-  <!-- DualSense Shell Details (Touchpad, Two-Tone Grip Seams, Speaker, Mute Bar) -->
-  <path class="cb-body-detail" d="M 244 106 L 356 106 Q 365 106 364 115 L 357 175 Q 356 184 347 184 L 253 184 Q 244 184 243 175 L 236 115 Q 235 106 244 106 Z"/>
-  <path class="cb-body-detail" d="M 246 184 C 220 190 200 212 192 246 C 186 272 180 292 171 307"/>
-  <path class="cb-body-detail" d="M 354 184 C 380 190 400 212 408 246 C 414 272 420 292 429 307"/>
-  <circle class="cb-glyph-fill" cx="290" cy="198" r="1.3"/>
-  <circle class="cb-glyph-fill" cx="295" cy="198" r="1.3"/>
-  <circle class="cb-glyph-fill" cx="300" cy="198" r="1.3"/>
-  <circle class="cb-glyph-fill" cx="305" cy="198" r="1.3"/>
-  <circle class="cb-glyph-fill" cx="310" cy="198" r="1.3"/>
-  <path class="cb-body-detail" d="M 292 249 L 308 249"/>
+  <!-- DualSense Shell Details (Touchpad & Two-Tone Panel Seams) -->
+  <path class="cb-body-detail" d="M 215,92.2 L 223.5,167 Q 225.5,182 240,182 L 360,182 Q 374.5,182 376.5,167 L 385,92.2"/>
+  <path class="cb-body-detail" d="M 210,92.5 L 217,166 C 218,178 212,189 199,201 C 181,218 167,242 152,276 C 138,308 127,338 117,361.5"/>
+  <path class="cb-body-detail" d="M 390,92.5 L 383,166 C 382,178 388,189 401,201 C 419,218 433,242 448,276 C 462,308 473,338 483,361.5"/>
+
+  <!-- Create (3-ray) & Options (3-bar) Detail Marks -->
+  <path class="cb-body-detail" d="M 189.8,103.5 L 188.2,100.5 M 193.5,102.5 L 193.5,99 M 197.2,103.5 L 198.8,100.5"/>
+  <path class="cb-body-detail" d="M 403,99 L 409.5,99 M 403,102 L 409.5,102 M 403,105 L 409.5,105"/>
+
+  <!-- DualSense Speaker Perforations (5 over 4) -->
+  <circle class="cb-glyph-fill" cx="286" cy="194" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="293" cy="194" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="300" cy="194" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="307" cy="194" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="314" cy="194" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="289.5" cy="200" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="296.5" cy="200" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="303.5" cy="200" r="1.4"/>
+  <circle class="cb-glyph-fill" cx="310.5" cy="200" r="1.4"/>
+
+  <!-- Mute Pill & Tiny Mic Detail -->
+  <rect class="cb-body-detail" x="291" y="250.5" width="18" height="5.5" rx="2.75" ry="2.75"/>
+  <rect class="cb-glyph-fill" x="298.6" y="261.5" width="2.8" height="4.8" rx="1.4" ry="1.4"/>
+  <path class="cb-body-detail" d="M 297.2,264.8 A 2.8,2.8 0 0 0 302.8,264.8 M 300,267.6 L 300,269.8"/>
 
   <!-- Analog Stick Wells -->
-  <circle id="stick-left" class="cb-stick-well" cx="234" cy="248" r="35"/>
-  <circle id="stick-right" class="cb-stick-well" cx="366" cy="248" r="35"/>
+  <circle id="stick-left" class="cb-stick-well" cx="230" cy="238" r="35"/>
+  <circle id="stick-right" class="cb-stick-well" cx="370" cy="238" r="35"/>
 
-  <!-- Analog Stick Caps & Inner Detail Rings -->
-  <circle id="btn-l3" class="cb-stick-cap" cx="234" cy="248" r="22"/>
-  <circle class="cb-body-detail" cx="234" cy="248" r="15"/>
-  <circle id="btn-r3" class="cb-stick-cap" cx="366" cy="248" r="22"/>
-  <circle class="cb-body-detail" cx="366" cy="248" r="15"/>
+  <!-- Analog Stick Caps & Inner Thumbstick Rims -->
+  <circle id="btn-l3" class="cb-stick-cap" cx="230" cy="238" r="22.5"/>
+  <circle class="cb-body-detail" cx="230" cy="238" r="16"/>
+  <circle id="btn-r3" class="cb-stick-cap" cx="370" cy="238" r="22.5"/>
+  <circle class="cb-body-detail" cx="370" cy="238" r="16"/>
 
-  <!-- D-Pad (4 Separate DualSense Directional Buttons) -->
-  <path id="btn-dpad-up" class="cb-button" d="M 169 134 L 183 134 Q 188 134 188 139 L 188 156 Q 188 159 185.5 161.2 L 178.2 167.7 Q 176 169.5 173.8 167.7 L 166.5 161.2 Q 164 159 164 156 L 164 139 Q 164 134 169 134 Z"/>
-  <path id="btn-dpad-down" class="cb-button" d="M 169 222 L 183 222 Q 188 222 188 217 L 188 200 Q 188 197 185.5 194.8 L 178.2 188.3 Q 176 186.5 173.8 188.3 L 166.5 194.8 Q 164 197 164 200 L 164 217 Q 164 222 169 222 Z"/>
-  <path id="btn-dpad-left" class="cb-button" d="M 132 171 L 132 185 Q 132 190 137 190 L 154 190 Q 157 190 159.2 187.5 L 165.7 180.2 Q 167.5 178 165.7 175.8 L 159.2 168.5 Q 157 166 154 166 L 137 166 Q 132 166 132 171 Z"/>
-  <path id="btn-dpad-right" class="cb-button" d="M 220 171 L 220 185 Q 220 190 215 190 L 198 190 Q 195 190 192.8 187.5 L 186.3 180.2 Q 184.5 178 186.3 175.8 L 192.8 168.5 Q 195 166 198 166 L 215 166 Q 220 166 220 171 Z"/>
+  <!-- D-Pad (4 Separate DualSense Split Directional Buttons) -->
+  <path id="btn-dpad-up" class="cb-button" d="M 149,127 L 163,127 Q 168,127 168,132 L 168,149 Q 168,152 165.6,154.2 L 158.2,160.7 Q 156,162.5 153.8,160.7 L 146.4,154.2 Q 144,152 144,149 L 144,132 Q 144,127 149,127 Z"/>
+  <path id="btn-dpad-down" class="cb-button" d="M 149,213 L 163,213 Q 168,213 168,208 L 168,191 Q 168,188 165.6,185.8 L 158.2,179.3 Q 156,177.5 153.8,179.3 L 146.4,185.8 Q 144,188 144,191 L 144,208 Q 144,213 149,213 Z"/>
+  <path id="btn-dpad-left" class="cb-button" d="M 113,163 L 113,177 Q 113,182 118,182 L 135,182 Q 138,182 140.2,179.6 L 146.7,172.2 Q 148.5,170 146.7,167.8 L 140.2,160.4 Q 138,158 135,158 L 118,158 Q 113,158 113,163 Z"/>
+  <path id="btn-dpad-right" class="cb-button" d="M 199,163 L 199,177 Q 199,182 194,182 L 177,182 Q 174,182 171.8,179.6 L 165.3,172.2 Q 163.5,170 165.3,167.8 L 171.8,160.4 Q 174,158 177,158 L 194,158 Q 199,158 199,163 Z"/>
 
-  <!-- Center Buttons (Create / Options / PS Home) -->
-  <rect id="btn-back" class="cb-button" x="211" y="117" width="10" height="22" rx="5" ry="5"/>
-  <rect id="btn-start" class="cb-button" x="379" y="117" width="10" height="22" rx="5" ry="5"/>
-  <circle id="btn-guide" class="cb-button" cx="300" cy="224" r="13"/>
+  <!-- Center Buttons (Create / Options / Guide Button) -->
+  <path id="btn-back" class="cb-button" d="M 193.5,109 C 196,108.5 198.5,110 199,112.8 L 200.8,123.5 C 201.3,126.2 199.5,128.6 196.8,129 C 194.2,129.4 191.8,127.8 191.3,125 L 189.5,114.3 C 189,111.6 190.8,109.4 193.5,109 Z"/>
+  <path id="btn-start" class="cb-button" d="M 406.5,109 C 404,108.5 401.5,110 401,112.8 L 399.2,123.5 C 398.7,126.2 400.5,128.6 403.2,129 C 405.8,129.4 408.2,127.8 408.7,125 L 410.5,114.3 C 411,111.6 409.2,109.4 406.5,109 Z"/>
+  <circle id="btn-guide" class="cb-button" cx="300" cy="227" r="13"/>
 
   <!-- Face Buttons (Triangle / Cross / Square / Circle) -->
-  <circle id="btn-north" class="cb-button" cx="424" cy="144" r="15.5"/>
-  <circle id="btn-south" class="cb-button" cx="424" cy="212" r="15.5"/>
-  <circle id="btn-west" class="cb-button" cx="390" cy="178" r="15.5"/>
-  <circle id="btn-east" class="cb-button" cx="458" cy="178" r="15.5"/>
+  <circle id="btn-north" class="cb-button" cx="444" cy="137" r="15.5"/>
+  <circle id="btn-south" class="cb-button" cx="444" cy="203" r="15.5"/>
+  <circle id="btn-west" class="cb-button" cx="411" cy="170" r="15.5"/>
+  <circle id="btn-east" class="cb-button" cx="477" cy="170" r="15.5"/>
 
-  <!-- Glyphs -->
-  <path class="cb-glyph" d="M 172 150 L 176 146 L 180 150"/>
-  <path class="cb-glyph" d="M 172 206 L 176 210 L 180 206"/>
-  <path class="cb-glyph" d="M 148 174 L 144 178 L 148 182"/>
-  <path class="cb-glyph" d="M 204 174 L 208 178 L 204 182"/>
+  <!-- D-Pad Directional Triangle Glyphs -->
+  <path class="cb-glyph-fill" d="M 156,137.5 L 160,143.5 L 152,143.5 Z"/>
+  <path class="cb-glyph-fill" d="M 156,202.5 L 160,196.5 L 152,196.5 Z"/>
+  <path class="cb-glyph-fill" d="M 123.5,170 L 129.5,166 L 129.5,174 Z"/>
+  <path class="cb-glyph-fill" d="M 188.5,170 L 182.5,166 L 182.5,174 Z"/>
 
-  <path class="cb-glyph" d="M 298.5 230.5 L 298.5 217.5 L 302.5 218.5 C 305.5 219.3 305.5 223.7 302.5 224.5 L 298.5 225 M 293.5 228.5 L 296.5 227.5 M 301.5 229.2 L 306.5 227.5"/>
-
-  <path class="cb-glyph" d="M 424 136.5 L 431 148.5 L 417 148.5 Z"/>
-  <path class="cb-glyph" d="M 418.2 206.2 L 429.8 217.8 M 429.8 206.2 L 418.2 217.8"/>
-  <rect class="cb-glyph" x="384" y="172" width="12" height="12"/>
-  <circle class="cb-glyph" cx="458" cy="178" r="6.8"/>
+  <!-- Face Button Glyphs (Triangle / Cross / Square / Circle) -->
+  <path class="cb-glyph" d="M 444,129.6 L 451,141.6 L 437,141.6 Z"/>
+  <path class="cb-glyph" d="M 438.2,197.2 L 449.8,208.8 M 449.8,197.2 L 438.2,208.8"/>
+  <rect class="cb-glyph" x="405" y="164" width="12" height="12"/>
+  <circle class="cb-glyph" cx="477" cy="170" r="6.8"/>
 </svg>

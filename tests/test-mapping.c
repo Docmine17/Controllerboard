@@ -945,6 +945,148 @@ test_phase13_background_status_formatting(void)
   g_assert_true(g_str_has_suffix(s_long, "…"));
 }
 
+static void
+test_phase16_stick_scroll_and_haptics(void)
+{
+  /* 1. CB_STICK_MODE_SCROLL defaults, clamping, and active-input deactivation */
+  g_autoptr(CbAppConfig) cfg = cb_app_config_new();
+  g_assert_true(cfg->vibration_enabled);
+  g_assert_cmpint(cfg->vibration_intensity, ==, CB_VIBRATION_INTENSITY_DEFAULT);
+  g_assert_true(cfg->vibration_system_feedback);
+
+  CbMappingConfig *m = cb_app_config_get_active_mapping(cfg);
+  g_assert_cmpfloat_with_epsilon(m->sticks[CB_STICK_RIGHT].scroll_speed,
+                                 CB_STICK_SCROLL_SPEED_DEFAULT, 1e-6);
+  g_assert_cmpfloat_with_epsilon(m->sticks[CB_STICK_RIGHT].scroll_curve,
+                                 CB_STICK_SCROLL_CURVE_DEFAULT, 1e-6);
+  g_assert_false(m->sticks[CB_STICK_RIGHT].scroll_invert_x);
+  g_assert_false(m->sticks[CB_STICK_RIGHT].scroll_invert_y);
+
+  g_assert_true(cb_mapping_config_set_stick_mode(m, CB_STICK_RIGHT, CB_STICK_MODE_SCROLL));
+  g_assert_false(cb_mapping_config_is_input_active(m, CB_INPUT_RSTICK_UP));
+  g_assert_false(cb_mapping_config_is_input_active(m, CB_INPUT_RSTICK_LEFT));
+  g_assert_true(cb_mapping_config_is_input_active(m, CB_INPUT_R3));
+  g_assert_false(cb_mapping_config_set_stick_mode(m, CB_STICK_RIGHT, (CbStickMode)99));
+
+  g_assert_true(cb_mapping_config_set_stick_scroll_params(
+    m, CB_STICK_RIGHT, 9999.0, 0.1, true, true));
+  g_assert_cmpfloat_with_epsilon(m->sticks[CB_STICK_RIGHT].scroll_speed,
+                                 CB_STICK_SCROLL_SPEED_MAX, 1e-6);
+  g_assert_cmpfloat_with_epsilon(m->sticks[CB_STICK_RIGHT].scroll_curve,
+                                 CB_STICK_SCROLL_CURVE_MIN, 1e-6);
+  g_assert_true(m->sticks[CB_STICK_RIGHT].scroll_invert_x);
+  g_assert_true(m->sticks[CB_STICK_RIGHT].scroll_invert_y);
+
+  g_assert_true(cb_mapping_config_set_stick_scroll_params(
+    m, CB_STICK_RIGHT, 750.0, 1.8, false, true));
+
+  /* 2. Action haptic validation, CB_ACTION_NONE reset, and Gyro haptic */
+  CbAction press_a = cb_action_key(KEY_E);
+  press_a.haptic = CB_HAPTIC_SUBTLE;
+  g_assert_true(cb_action_is_valid(&press_a));
+  g_assert_true(cb_mapping_config_set_binding(m, CB_INPUT_SOUTH, press_a));
+
+  CbAction hold_a = cb_action_key(KEY_TAB);
+  hold_a.haptic = CB_HAPTIC_STRONG;
+  g_assert_true(cb_mapping_config_set_hold_binding(m, CB_INPUT_SOUTH, hold_a));
+
+  CbAction bad_h = cb_action_key(KEY_A);
+  bad_h.haptic = (CbHapticStrength)42;
+  g_assert_false(cb_action_is_valid(&bad_h));
+  g_assert_false(cb_mapping_config_set_binding(m, CB_INPUT_NORTH, bad_h));
+
+  CbAction none_with_h = cb_action_none();
+  none_with_h.haptic = CB_HAPTIC_STRONG;
+  g_assert_true(cb_mapping_config_set_binding(m, CB_INPUT_WEST, none_with_h));
+  g_assert_cmpint(cb_mapping_config_get_binding(m, CB_INPUT_WEST)->haptic, ==, CB_HAPTIC_OFF);
+
+  m->gyro.mode = CB_GYRO_MODE_LONG_PRESS;
+  m->gyro.haptic = CB_HAPTIC_MEDIUM;
+
+  /* 3. Global vibration config setters & clamping */
+  cb_app_config_set_vibration_enabled(cfg, false);
+  cb_app_config_set_vibration_intensity(cfg, 250);
+  g_assert_cmpint(cfg->vibration_intensity, ==, CB_VIBRATION_INTENSITY_MAX);
+  cb_app_config_set_vibration_intensity(cfg, -5);
+  g_assert_cmpint(cfg->vibration_intensity, ==, CB_VIBRATION_INTENSITY_MIN);
+  cb_app_config_set_vibration_intensity(cfg, 80);
+  cb_app_config_set_vibration_system_feedback(cfg, false);
+
+  /* 4. JSON round-trip (config.json) */
+  g_autofree char *tmp_dir = g_dir_make_tmp("cb-p16-XXXXXX", NULL);
+  g_assert_nonnull(tmp_dir);
+  g_autofree char *cfg_path = g_build_filename(tmp_dir, "config.json", NULL);
+  g_autoptr(GError) err = NULL;
+  g_assert_true(cb_app_config_save_to_file(cfg, cfg_path, &err));
+  g_assert_no_error(err);
+
+  g_autoptr(CbAppConfig) loaded = cb_app_config_new();
+  g_assert_true(cb_app_config_load_from_file(loaded, cfg_path, &err));
+  g_assert_no_error(err);
+
+  g_assert_false(loaded->vibration_enabled);
+  g_assert_cmpint(loaded->vibration_intensity, ==, 80);
+  g_assert_false(loaded->vibration_system_feedback);
+
+  const CbMappingConfig *lm = cb_app_config_get_active_mapping_const(loaded);
+  g_assert_cmpint(lm->sticks[CB_STICK_RIGHT].mode, ==, CB_STICK_MODE_SCROLL);
+  g_assert_cmpfloat_with_epsilon(lm->sticks[CB_STICK_RIGHT].scroll_speed, 750.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(lm->sticks[CB_STICK_RIGHT].scroll_curve, 1.8, 1e-6);
+  g_assert_false(lm->sticks[CB_STICK_RIGHT].scroll_invert_x);
+  g_assert_true(lm->sticks[CB_STICK_RIGHT].scroll_invert_y);
+  g_assert_cmpint(cb_mapping_config_get_binding(lm, CB_INPUT_SOUTH)->haptic, ==, CB_HAPTIC_SUBTLE);
+  g_assert_cmpint(cb_mapping_config_get_hold_binding(lm, CB_INPUT_SOUTH)->haptic, ==, CB_HAPTIC_STRONG);
+  g_assert_cmpint(lm->gyro.haptic, ==, CB_HAPTIC_MEDIUM);
+
+  /* 5. Profile export preserves scroll & haptic, never leaks global vibration */
+  g_autofree char *exp_path = g_build_filename(tmp_dir, "export.json", NULL);
+  g_assert_true(cb_app_config_export_profile_to_file(cfg, 0, exp_path, &err));
+  g_assert_no_error(err);
+  g_autofree char *exp_json = NULL;
+  g_assert_true(g_file_get_contents(exp_path, &exp_json, NULL, &err));
+  g_assert_null(strstr(exp_json, "\"vibration\""));
+  g_assert_nonnull(strstr(exp_json, "\"scroll\""));
+  g_assert_nonnull(strstr(exp_json, "\"strong\""));
+
+  g_autoptr(CbAppConfig) dst = cb_app_config_new();
+  size_t imp_idx = 0;
+  g_assert_true(cb_app_config_import_profile_from_file(dst, exp_path, &imp_idx, &err));
+  g_assert_no_error(err);
+  const CbMappingConfig *im = cb_app_config_get_profile_mapping_const(dst, imp_idx);
+  g_assert_cmpint(im->sticks[CB_STICK_RIGHT].mode, ==, CB_STICK_MODE_SCROLL);
+  g_assert_cmpint(cb_mapping_config_get_hold_binding(im, CB_INPUT_SOUTH)->haptic, ==, CB_HAPTIC_STRONG);
+  g_assert_cmpint(im->gyro.haptic, ==, CB_HAPTIC_MEDIUM);
+  g_assert_true(dst->vibration_enabled);
+  g_assert_cmpint(dst->vibration_intensity, ==, CB_VIBRATION_INTENSITY_DEFAULT);
+
+  /* 6. cb_compute_rumble_params() validation & scaling */
+  uint16_t low = 0, high = 0;
+  uint32_t dur = 0;
+  g_assert_false(cb_compute_rumble_params(CB_HAPTIC_OFF, CB_HAPTIC_PATTERN_PRESS, 60, &low, &high, &dur));
+  g_assert_false(cb_compute_rumble_params((CbHapticStrength)9, CB_HAPTIC_PATTERN_PRESS, 60, &low, &high, &dur));
+  g_assert_false(cb_compute_rumble_params(CB_HAPTIC_MEDIUM, (CbHapticPattern)99, 60, &low, &high, &dur));
+  g_assert_true(cb_compute_rumble_params(CB_HAPTIC_STRONG, CB_HAPTIC_PATTERN_PRESS, 100, NULL, NULL, NULL));
+
+  uint16_t low_sub = 0, high_sub = 0, low_med = 0, high_med = 0, low_str = 0, high_str = 0;
+  uint32_t dur_sub = 0, dur_med = 0, dur_str = 0, dur_lp = 0;
+  g_assert_true(cb_compute_rumble_params(CB_HAPTIC_SUBTLE, CB_HAPTIC_PATTERN_PRESS, 75, &low_sub, &high_sub, &dur_sub));
+  g_assert_true(cb_compute_rumble_params(CB_HAPTIC_MEDIUM, CB_HAPTIC_PATTERN_PRESS, 75, &low_med, &high_med, &dur_med));
+  g_assert_true(cb_compute_rumble_params(CB_HAPTIC_STRONG, CB_HAPTIC_PATTERN_PRESS, 75, &low_str, &high_str, &dur_str));
+  g_assert_true(cb_compute_rumble_params(CB_HAPTIC_STRONG, CB_HAPTIC_PATTERN_LONG_PRESS, 75, NULL, NULL, &dur_lp));
+  g_assert_cmpuint(low_sub, >, 0);
+  g_assert_cmpuint(high_sub, >, low_sub);
+  g_assert_cmpuint(high_med, >, high_sub);
+  g_assert_cmpuint(high_str, >, high_med);
+  g_assert_cmpuint(low_str, >, low_med);
+  g_assert_cmpuint(dur_med, >, dur_sub);
+  g_assert_cmpuint(dur_str, >, dur_med);
+  g_assert_cmpuint(dur_lp, >, dur_str);
+
+  g_remove(cfg_path);
+  g_remove(exp_path);
+  g_rmdir(tmp_dir);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -969,6 +1111,8 @@ main(int argc, char *argv[])
                   test_phase12_profile_export_and_import);
   g_test_add_func("/mapping/phase13_background_status_formatting",
                   test_phase13_background_status_formatting);
+  g_test_add_func("/mapping/phase16_stick_scroll_and_haptics",
+                  test_phase16_stick_scroll_and_haptics);
 
   return g_test_run();
 }

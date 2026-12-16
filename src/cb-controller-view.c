@@ -175,11 +175,21 @@ svg_element_for_input(CbInputId input)
 }
 
 static bool
-is_stick_mouse_mode(const CbControllerView *self, CbStickId stick)
+is_stick_whole_mode(const CbControllerView *self, CbStickId stick)
 {
   if (self->mapping == NULL)
     return false;
-  return self->mapping->sticks[stick].mode == CB_STICK_MODE_MOUSE;
+  return self->mapping->sticks[stick].mode != CB_STICK_MODE_DIRECTIONAL;
+}
+
+static const char *
+stick_whole_short_label(const CbControllerView *self, CbStickId stick)
+{
+  if (self->mapping != NULL &&
+      self->mapping->sticks[stick].mode == CB_STICK_MODE_SCROLL) {
+    return "Scroll";
+  }
+  return "Mouse";
 }
 
 static bool
@@ -428,7 +438,7 @@ rebuild_layout(CbControllerView *self, int width, int height)
     (self->geom.rects[CB_SVG_EL_DPAD_UP].valid && self->geom.rects[CB_SVG_EL_STICK_LEFT].valid)
       ? (self->geom.rects[CB_SVG_EL_DPAD_UP].y < self->geom.rects[CB_SVG_EL_STICK_LEFT].y)
       : (self->layout == CB_LAYOUT_PLAYSTATION || self->layout == CB_LAYOUT_UNKNOWN);
-  bool lstick_mouse = is_stick_mouse_mode(self, CB_STICK_LEFT);
+  bool lstick_mouse = is_stick_whole_mode(self, CB_STICK_LEFT);
 
   left_specs[left_n++] = (RailSpec){ .input_id = CB_INPUT_L2 };
   left_specs[left_n++] = (RailSpec){ .input_id = CB_INPUT_L1 };
@@ -475,7 +485,7 @@ rebuild_layout(CbControllerView *self, int width, int height)
   /* Right rail: R2, R1, Face diamond, Right Stick */
   RailSpec right_specs[16];
   size_t right_n = 0;
-  bool rstick_mouse = is_stick_mouse_mode(self, CB_STICK_RIGHT);
+  bool rstick_mouse = is_stick_whole_mode(self, CB_STICK_RIGHT);
 
   right_specs[right_n++] = (RailSpec){ .input_id = CB_INPUT_R2 };
   right_specs[right_n++] = (RailSpec){ .input_id = CB_INPUT_R1 };
@@ -701,14 +711,14 @@ draw_stick_overlays(const CbControllerView *self, cairo_t *cr)
     double well_r = fmin(ww, wh) * 0.5;
     double cap_r = fmin(cw, ch) * 0.5;
 
-    bool mouse_mode = is_stick_mouse_mode(self, stick);
+    bool whole_mode = is_stick_whole_mode(self, stick);
     bool deflected = is_stick_deflected(self, stick);
     bool clicked = self->input_state.active[click_id] || self->latched_state[click_id];
     bool hovered_stick = (self->hover_kind == HOVER_STICK && self->hover_stick == stick);
     bool hovered_click = (self->hover_kind == HOVER_INPUT && self->hover_input == click_id);
 
-    /* Subtle accent ring when in Mouse mode, hovered, or deflected */
-    if (mouse_mode || deflected || hovered_stick) {
+    /* Subtle accent ring when in Mouse/Scroll mode, hovered, or deflected */
+    if (whole_mode || deflected || hovered_stick) {
       cairo_new_sub_path(cr);
       cairo_arc(cr, cx, cy, well_r + 1.5, 0.0, 2.0 * G_PI);
       if (deflected) {
@@ -786,7 +796,7 @@ draw_callouts(CbControllerView *self, cairo_t *cr)
       mapped = true;
       active = is_stick_deflected(self, item->stick_id);
       hovered = (self->hover_kind == HOVER_STICK && self->hover_stick == item->stick_id);
-      action_label = g_strdup("Mouse");
+      action_label = g_strdup(stick_whole_short_label(self, item->stick_id));
     } else {
       active = self->input_state.active[item->input_id] || self->latched_state[item->input_id];
       hovered = (self->hover_kind == HOVER_INPUT && self->hover_input == item->input_id);
@@ -1054,9 +1064,13 @@ on_query_tooltip(GtkWidget *widget,
 
   if (kind == HOVER_STICK) {
     const char *stick_name = (stick == CB_STICK_LEFT) ? "Left Stick" : "Right Stick";
-    const char *mode_name = is_stick_mouse_mode(self, stick)
-                              ? "Mouse Movement"
-                              : "Directional Bindings";
+    const char *mode_name = "Directional Bindings";
+    if (self->mapping != NULL) {
+      if (self->mapping->sticks[stick].mode == CB_STICK_MODE_MOUSE)
+        mode_name = "Mouse Movement";
+      else if (self->mapping->sticks[stick].mode == CB_STICK_MODE_SCROLL)
+        mode_name = "Precision Scroll";
+    }
     g_autofree char *text = g_strdup_printf("%s — %s\nClick to configure stick mode",
                                             stick_name,
                                             mode_name);

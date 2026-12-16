@@ -113,7 +113,12 @@ scroll_dir_from_string(const char *str, CbScrollDir *out_dir)
 static const char *
 stick_mode_to_string(CbStickMode mode)
 {
-  return mode == CB_STICK_MODE_MOUSE ? "mouse" : "directional";
+  switch (mode) {
+    case CB_STICK_MODE_MOUSE:  return "mouse";
+    case CB_STICK_MODE_SCROLL: return "scroll";
+    case CB_STICK_MODE_DIRECTIONAL:
+    default:                   return "directional";
+  }
 }
 
 static bool
@@ -125,6 +130,10 @@ stick_mode_from_string(const char *str, CbStickMode *out_mode)
   }
   if (g_strcmp0(str, "mouse") == 0) {
     *out_mode = CB_STICK_MODE_MOUSE;
+    return true;
+  }
+  if (g_strcmp0(str, "scroll") == 0) {
+    *out_mode = CB_STICK_MODE_SCROLL;
     return true;
   }
   return false;
@@ -290,6 +299,164 @@ cb_action_mode_to_display_name(CbActionMode mode)
   }
 }
 
+bool
+cb_haptic_strength_is_valid(CbHapticStrength strength)
+{
+  switch (strength) {
+    case CB_HAPTIC_OFF:
+    case CB_HAPTIC_SUBTLE:
+    case CB_HAPTIC_MEDIUM:
+    case CB_HAPTIC_STRONG:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static const char *
+haptic_strength_to_string(CbHapticStrength strength)
+{
+  switch (strength) {
+    case CB_HAPTIC_SUBTLE: return "subtle";
+    case CB_HAPTIC_MEDIUM: return "medium";
+    case CB_HAPTIC_STRONG: return "strong";
+    case CB_HAPTIC_OFF:
+    default:               return "off";
+  }
+}
+
+static bool
+haptic_strength_from_string(const char *str, CbHapticStrength *out_strength)
+{
+  if (str == NULL)
+    return false;
+  if (g_strcmp0(str, "off") == 0) {
+    *out_strength = CB_HAPTIC_OFF;
+    return true;
+  }
+  if (g_strcmp0(str, "subtle") == 0) {
+    *out_strength = CB_HAPTIC_SUBTLE;
+    return true;
+  }
+  if (g_strcmp0(str, "medium") == 0) {
+    *out_strength = CB_HAPTIC_MEDIUM;
+    return true;
+  }
+  if (g_strcmp0(str, "strong") == 0) {
+    *out_strength = CB_HAPTIC_STRONG;
+    return true;
+  }
+  return false;
+}
+
+const char *
+cb_haptic_strength_to_display_name(CbHapticStrength strength)
+{
+  switch (strength) {
+    case CB_HAPTIC_SUBTLE: return "Subtle";
+    case CB_HAPTIC_MEDIUM: return "Medium";
+    case CB_HAPTIC_STRONG: return "Strong";
+    case CB_HAPTIC_OFF:
+    default:               return "Off";
+  }
+}
+
+bool
+cb_compute_rumble_params(CbHapticStrength strength,
+                         CbHapticPattern pattern,
+                         int global_intensity_pct,
+                         uint16_t *out_low,
+                         uint16_t *out_high,
+                         uint32_t *out_duration_ms)
+{
+  /* Scale amplitude, heavy-motor weight, AND duration geometrically across
+   * strength levels so Subtle / Medium / Strong are unmistakably distinct. */
+  double low_scale = 0.0;
+  double high_scale = 0.0;
+  double dur_scale = 0.0;
+  double min_low_w = 0.0;
+  double min_high_w = 0.0;
+
+  switch (strength) {
+    case CB_HAPTIC_SUBTLE:
+      low_scale = 0.12;
+      high_scale = 0.36;
+      dur_scale = 0.65;
+      break;
+    case CB_HAPTIC_MEDIUM:
+      low_scale = 0.55;
+      high_scale = 0.72;
+      dur_scale = 1.50;
+      break;
+    case CB_HAPTIC_STRONG:
+      low_scale = 1.00;
+      high_scale = 1.00;
+      dur_scale = 3.00;
+      min_low_w = 1.00;
+      min_high_w = 0.90;
+      break;
+    case CB_HAPTIC_OFF:
+    default:
+      return false;
+  }
+
+  double low_w = 0.0;
+  double high_w = 0.0;
+  double base_dur_ms = 0.0;
+
+  switch (pattern) {
+    case CB_HAPTIC_PATTERN_PRESS:
+      low_w = 0.35; high_w = 1.00; base_dur_ms = 70.0;
+      break;
+    case CB_HAPTIC_PATTERN_LONG_PRESS:
+      low_w = 0.85; high_w = 0.75; base_dur_ms = 95.0;
+      break;
+    case CB_HAPTIC_PATTERN_TOGGLE_ON:
+      low_w = 0.50; high_w = 1.00; base_dur_ms = 80.0;
+      break;
+    case CB_HAPTIC_PATTERN_TOGGLE_OFF:
+      low_w = 0.60; high_w = 0.35; base_dur_ms = 55.0;
+      break;
+    case CB_HAPTIC_PATTERN_GYRO_ON:
+      low_w = 0.45; high_w = 0.95; base_dur_ms = 75.0;
+      break;
+    case CB_HAPTIC_PATTERN_GYRO_OFF:
+      low_w = 0.55; high_w = 0.30; base_dur_ms = 55.0;
+      break;
+    case CB_HAPTIC_PATTERN_PORTAL_ACTIVE:
+      low_w = 0.70; high_w = 0.85; base_dur_ms = 105.0;
+      break;
+    case CB_HAPTIC_PATTERN_PROFILE_SWITCH:
+      low_w = 0.45; high_w = 0.90; base_dur_ms = 75.0;
+      break;
+    case CB_HAPTIC_PATTERN_TEST:
+      low_w = 0.65; high_w = 0.90; base_dur_ms = 100.0;
+      break;
+    default:
+      return false;
+  }
+
+  if (low_w < min_low_w)
+    low_w = min_low_w;
+  if (high_w < min_high_w)
+    high_w = min_high_w;
+
+  double global_scale =
+    (double)CLAMP(global_intensity_pct, CB_VIBRATION_INTENSITY_MIN, CB_VIBRATION_INTENSITY_MAX) / 100.0;
+
+  double low_f = round(low_w * low_scale * global_scale * 65535.0);
+  double high_f = round(high_w * high_scale * global_scale * 65535.0);
+  uint32_t dur_ms = (uint32_t)CLAMP(round(base_dur_ms * dur_scale), 30.0, 400.0);
+
+  if (out_low != NULL)
+    *out_low = (uint16_t)CLAMP(low_f, 0.0, 65535.0);
+  if (out_high != NULL)
+    *out_high = (uint16_t)CLAMP(high_f, 0.0, 65535.0);
+  if (out_duration_ms != NULL)
+    *out_duration_ms = dur_ms;
+  return true;
+}
+
 static bool
 is_valid_combo(const CbComboData *combo)
 {
@@ -361,6 +528,9 @@ cb_action_is_valid(const CbAction *action)
     return false;
 
   if (!is_valid_action_mode(action->mode))
+    return false;
+
+  if (!cb_haptic_strength_is_valid(action->haptic))
     return false;
 
   switch (action->type) {
@@ -588,6 +758,10 @@ cb_stick_config_set_defaults(CbStickConfig *stick)
   stick->digital_threshold = CB_DIGITAL_THRESHOLD_DEFAULT;
   stick->mouse_speed = CB_MOUSE_SPEED_DEFAULT;
   stick->mouse_curve = CB_MOUSE_CURVE_DEFAULT;
+  stick->scroll_speed = CB_STICK_SCROLL_SPEED_DEFAULT;
+  stick->scroll_curve = CB_STICK_SCROLL_CURVE_DEFAULT;
+  stick->scroll_invert_x = false;
+  stick->scroll_invert_y = false;
 }
 
 void
@@ -596,7 +770,8 @@ cb_stick_config_normalize(CbStickConfig *stick)
   g_return_if_fail(stick != NULL);
 
   if (stick->mode != CB_STICK_MODE_DIRECTIONAL &&
-      stick->mode != CB_STICK_MODE_MOUSE)
+      stick->mode != CB_STICK_MODE_MOUSE &&
+      stick->mode != CB_STICK_MODE_SCROLL)
     stick->mode = CB_STICK_MODE_DIRECTIONAL;
 
   stick->deadzone = sanitize_double(stick->deadzone,
@@ -618,6 +793,14 @@ cb_stick_config_normalize(CbStickConfig *stick)
                                        CB_MOUSE_CURVE_DEFAULT,
                                        CB_MOUSE_CURVE_MIN,
                                        CB_MOUSE_CURVE_MAX);
+  stick->scroll_speed = sanitize_double(stick->scroll_speed,
+                                        CB_STICK_SCROLL_SPEED_DEFAULT,
+                                        CB_STICK_SCROLL_SPEED_MIN,
+                                        CB_STICK_SCROLL_SPEED_MAX);
+  stick->scroll_curve = sanitize_double(stick->scroll_curve,
+                                        CB_STICK_SCROLL_CURVE_DEFAULT,
+                                        CB_STICK_SCROLL_CURVE_MIN,
+                                        CB_STICK_SCROLL_CURVE_MAX);
 }
 
 void
@@ -633,6 +816,7 @@ cb_gyro_config_set_defaults(CbGyroConfig *gyro)
   gyro->deadzone_dps = CB_GYRO_DEADZONE_DEFAULT;
   gyro->invert_x = false;
   gyro->invert_y = false;
+  gyro->haptic = CB_HAPTIC_OFF;
 }
 
 void
@@ -673,6 +857,8 @@ cb_gyro_config_normalize(CbGyroConfig *gyro)
                                        CB_GYRO_DEADZONE_DEFAULT,
                                        CB_GYRO_DEADZONE_MIN,
                                        CB_GYRO_DEADZONE_MAX);
+  if (!cb_haptic_strength_is_valid(gyro->haptic))
+    gyro->haptic = CB_HAPTIC_OFF;
 }
 
 double
@@ -865,8 +1051,10 @@ cb_mapping_config_set_binding(CbMappingConfig *mapping,
   if (!cb_action_is_valid(&action))
     return false;
 
-  if (action.type == CB_ACTION_NONE)
+  if (action.type == CB_ACTION_NONE) {
     action.mode = CB_ACTION_MODE_DEFAULT;
+    action.haptic = CB_HAPTIC_OFF;
+  }
 
   mapping->bindings[input] = action;
   return true;
@@ -901,8 +1089,10 @@ cb_mapping_config_set_hold_binding(CbMappingConfig *mapping,
   if (!cb_action_is_valid(&action))
     return false;
 
-  if (action.type == CB_ACTION_NONE)
+  if (action.type == CB_ACTION_NONE) {
     action.mode = CB_ACTION_MODE_DEFAULT;
+    action.haptic = CB_HAPTIC_OFF;
+  }
 
   mapping->hold_bindings[input] = action;
   return true;
@@ -1025,7 +1215,9 @@ cb_mapping_config_set_stick_mode(CbMappingConfig *mapping,
   if (mapping == NULL || (stick != CB_STICK_LEFT && stick != CB_STICK_RIGHT))
     return false;
 
-  if (mode != CB_STICK_MODE_DIRECTIONAL && mode != CB_STICK_MODE_MOUSE)
+  if (mode != CB_STICK_MODE_DIRECTIONAL &&
+      mode != CB_STICK_MODE_MOUSE &&
+      mode != CB_STICK_MODE_SCROLL)
     return false;
 
   mapping->sticks[stick].mode = mode;
@@ -1047,6 +1239,25 @@ cb_mapping_config_set_stick_params(CbMappingConfig *mapping,
   mapping->sticks[stick].digital_threshold = digital_threshold;
   mapping->sticks[stick].mouse_speed = mouse_speed;
   mapping->sticks[stick].mouse_curve = mouse_curve;
+  cb_stick_config_normalize(&mapping->sticks[stick]);
+  return true;
+}
+
+bool
+cb_mapping_config_set_stick_scroll_params(CbMappingConfig *mapping,
+                                          CbStickId stick,
+                                          double scroll_speed,
+                                          double scroll_curve,
+                                          bool invert_x,
+                                          bool invert_y)
+{
+  if (mapping == NULL || (stick != CB_STICK_LEFT && stick != CB_STICK_RIGHT))
+    return false;
+
+  mapping->sticks[stick].scroll_speed = scroll_speed;
+  mapping->sticks[stick].scroll_curve = scroll_curve;
+  mapping->sticks[stick].scroll_invert_x = invert_x;
+  mapping->sticks[stick].scroll_invert_y = invert_y;
   cb_stick_config_normalize(&mapping->sticks[stick]);
   return true;
 }
@@ -1226,6 +1437,9 @@ cb_app_config_new(void)
   g_ptr_array_add(cfg->profiles, cb_profile_new(CB_PROFILE_DEFAULT_NAME, NULL));
   cfg->active_profile_idx = 0;
   cfg->run_in_background = false;
+  cfg->vibration_enabled = true;
+  cfg->vibration_intensity = CB_VIBRATION_INTENSITY_DEFAULT;
+  cfg->vibration_system_feedback = true;
   return cfg;
 }
 
@@ -1255,6 +1469,28 @@ cb_app_config_set_run_in_background(CbAppConfig *cfg, bool enabled)
 {
   g_return_if_fail(cfg != NULL);
   cfg->run_in_background = enabled;
+}
+
+void
+cb_app_config_set_vibration_enabled(CbAppConfig *cfg, bool enabled)
+{
+  g_return_if_fail(cfg != NULL);
+  cfg->vibration_enabled = enabled;
+}
+
+void
+cb_app_config_set_vibration_intensity(CbAppConfig *cfg, int intensity_pct)
+{
+  g_return_if_fail(cfg != NULL);
+  cfg->vibration_intensity =
+    CLAMP(intensity_pct, CB_VIBRATION_INTENSITY_MIN, CB_VIBRATION_INTENSITY_MAX);
+}
+
+void
+cb_app_config_set_vibration_system_feedback(CbAppConfig *cfg, bool enabled)
+{
+  g_return_if_fail(cfg != NULL);
+  cfg->vibration_system_feedback = enabled;
 }
 
 CbMappingConfig *
@@ -1720,6 +1956,10 @@ serialize_action(JsonBuilder *builder, const CbAction *action)
     json_builder_set_member_name(builder, "mode");
     json_builder_add_string_value(builder, action_mode_to_string(action->mode));
   }
+  if (action->haptic != CB_HAPTIC_OFF && cb_haptic_strength_is_valid(action->haptic)) {
+    json_builder_set_member_name(builder, "haptic");
+    json_builder_add_string_value(builder, haptic_strength_to_string(action->haptic));
+  }
   json_builder_end_object(builder);
 }
 
@@ -1816,6 +2056,10 @@ serialize_gyro(JsonBuilder *builder, const CbGyroConfig *gyro)
   json_builder_add_boolean_value(builder, norm.invert_x);
   json_builder_set_member_name(builder, "invert_y");
   json_builder_add_boolean_value(builder, norm.invert_y);
+  if (norm.haptic != CB_HAPTIC_OFF) {
+    json_builder_set_member_name(builder, "haptic");
+    json_builder_add_string_value(builder, haptic_strength_to_string(norm.haptic));
+  }
   json_builder_end_object(builder);
 }
 
@@ -1912,18 +2156,29 @@ serialize_touchpad(JsonBuilder *builder, const CbTouchpadConfig *tp)
 static void
 serialize_stick(JsonBuilder *builder, const char *name, const CbStickConfig *stick)
 {
+  CbStickConfig norm = *stick;
+  cb_stick_config_normalize(&norm);
+
   json_builder_set_member_name(builder, name);
   json_builder_begin_object(builder);
   json_builder_set_member_name(builder, "mode");
-  json_builder_add_string_value(builder, stick_mode_to_string(stick->mode));
+  json_builder_add_string_value(builder, stick_mode_to_string(norm.mode));
   json_builder_set_member_name(builder, "deadzone");
-  json_builder_add_double_value(builder, stick->deadzone);
+  json_builder_add_double_value(builder, norm.deadzone);
   json_builder_set_member_name(builder, "digital_threshold");
-  json_builder_add_double_value(builder, stick->digital_threshold);
+  json_builder_add_double_value(builder, norm.digital_threshold);
   json_builder_set_member_name(builder, "mouse_speed");
-  json_builder_add_double_value(builder, stick->mouse_speed);
+  json_builder_add_double_value(builder, norm.mouse_speed);
   json_builder_set_member_name(builder, "mouse_curve");
-  json_builder_add_double_value(builder, stick->mouse_curve);
+  json_builder_add_double_value(builder, norm.mouse_curve);
+  json_builder_set_member_name(builder, "scroll_speed");
+  json_builder_add_double_value(builder, norm.scroll_speed);
+  json_builder_set_member_name(builder, "scroll_curve");
+  json_builder_add_double_value(builder, norm.scroll_curve);
+  json_builder_set_member_name(builder, "scroll_invert_x");
+  json_builder_add_boolean_value(builder, norm.scroll_invert_x);
+  json_builder_set_member_name(builder, "scroll_invert_y");
+  json_builder_add_boolean_value(builder, norm.scroll_invert_y);
   json_builder_end_object(builder);
 }
 
@@ -2028,6 +2283,20 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
   json_builder_begin_object(builder);
   json_builder_set_member_name(builder, "run_in_background");
   json_builder_add_boolean_value(builder, cfg->run_in_background);
+  json_builder_end_object(builder);
+
+  /* Global vibration / haptic settings (never exported in profile files) */
+  json_builder_set_member_name(builder, "vibration");
+  json_builder_begin_object(builder);
+  json_builder_set_member_name(builder, "enabled");
+  json_builder_add_boolean_value(builder, cfg->vibration_enabled);
+  json_builder_set_member_name(builder, "intensity");
+  json_builder_add_int_value(builder,
+                             CLAMP(cfg->vibration_intensity,
+                                   CB_VIBRATION_INTENSITY_MIN,
+                                   CB_VIBRATION_INTENSITY_MAX));
+  json_builder_set_member_name(builder, "system_feedback");
+  json_builder_add_boolean_value(builder, cfg->vibration_system_feedback);
   json_builder_end_object(builder);
 
   /* Named profiles */
@@ -2357,6 +2626,12 @@ deserialize_action(JsonObject *act_obj, CbAction *out_action)
   }
 
   act.mode = action_mode;
+
+  const char *haptic_str = json_object_get_safe_string(act_obj, "haptic");
+  CbHapticStrength haptic = CB_HAPTIC_OFF;
+  if (haptic_str != NULL && haptic_strength_from_string(haptic_str, &haptic))
+    act.haptic = haptic;
+
   if (!cb_action_is_valid(&act))
     return false;
 
@@ -2401,6 +2676,11 @@ deserialize_gyro(JsonObject *mapping_obj, CbGyroConfig *gyro)
     gyro->invert_x = bval;
   if (json_object_get_safe_bool(obj, "invert_y", &bval))
     gyro->invert_y = bval;
+
+  const char *haptic_str = json_object_get_safe_string(obj, "haptic");
+  CbHapticStrength haptic = CB_HAPTIC_OFF;
+  if (haptic_str != NULL && haptic_strength_from_string(haptic_str, &haptic))
+    gyro->haptic = haptic;
 
   cb_gyro_config_normalize(gyro);
 }
@@ -2504,6 +2784,16 @@ deserialize_stick(JsonObject *sticks_obj, const char *member, CbStickConfig *sti
     stick->mouse_speed = val;
   if (json_object_get_safe_double(obj, "mouse_curve", &val))
     stick->mouse_curve = val;
+  if (json_object_get_safe_double(obj, "scroll_speed", &val))
+    stick->scroll_speed = val;
+  if (json_object_get_safe_double(obj, "scroll_curve", &val))
+    stick->scroll_curve = val;
+
+  bool bval;
+  if (json_object_get_safe_bool(obj, "scroll_invert_x", &bval))
+    stick->scroll_invert_x = bval;
+  if (json_object_get_safe_bool(obj, "scroll_invert_y", &bval))
+    stick->scroll_invert_y = bval;
 
   cb_stick_config_normalize(stick);
 }
@@ -2625,6 +2915,18 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
       cb_app_config_set_run_in_background(tmp, run_bg);
   }
 
+  JsonObject *vib_obj = json_object_get_safe_object(root_obj, "vibration");
+  if (vib_obj != NULL) {
+    bool bval = false;
+    if (json_object_get_safe_bool(vib_obj, "enabled", &bval))
+      cb_app_config_set_vibration_enabled(tmp, bval);
+    double dval = 0.0;
+    if (json_object_get_safe_double(vib_obj, "intensity", &dval))
+      cb_app_config_set_vibration_intensity(tmp, (int)llround(dval));
+    if (json_object_get_safe_bool(vib_obj, "system_feedback", &bval))
+      cb_app_config_set_vibration_system_feedback(tmp, bval);
+  }
+
   /* v2 profiles array (takes precedence over legacy v1 root "mapping") */
   JsonArray *profiles_arr = json_object_get_safe_array(root_obj, "profiles");
   bool loaded_v2_profiles = false;
@@ -2679,6 +2981,9 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
   cfg->profiles = g_steal_pointer(&tmp->profiles);
   cfg->active_profile_idx = tmp->active_profile_idx;
   cfg->run_in_background = tmp->run_in_background;
+  cfg->vibration_enabled = tmp->vibration_enabled;
+  cfg->vibration_intensity = tmp->vibration_intensity;
+  cfg->vibration_system_feedback = tmp->vibration_system_feedback;
   cb_app_config_set_portal_restore_token(cfg, tmp->portal_restore_token);
   g_clear_pointer(&old_profiles, g_ptr_array_unref);
 

@@ -27,6 +27,18 @@
 #define CB_MOUSE_CURVE_MAX 3.5
 #define CB_MOUSE_CURVE_DEFAULT 2.0
 
+#define CB_STICK_SCROLL_SPEED_MIN 50.0
+#define CB_STICK_SCROLL_SPEED_MAX 2000.0
+#define CB_STICK_SCROLL_SPEED_DEFAULT 300.0
+
+#define CB_STICK_SCROLL_CURVE_MIN 1.0
+#define CB_STICK_SCROLL_CURVE_MAX 3.5
+#define CB_STICK_SCROLL_CURVE_DEFAULT 2.0
+
+#define CB_VIBRATION_INTENSITY_MIN 10
+#define CB_VIBRATION_INTENSITY_MAX 100
+#define CB_VIBRATION_INTENSITY_DEFAULT 75
+
 #define CB_TRIGGER_THRESHOLD_MIN 0.05
 #define CB_TRIGGER_THRESHOLD_MAX 0.95
 #define CB_TRIGGER_THRESHOLD_DEFAULT 0.35
@@ -143,12 +155,13 @@ typedef enum {
 } CbStickId;
 
 /**
- * Analog stick behavior mode. Mouse movement can only be assigned at the
+ * Analog stick behavior mode. Mouse movement and Precision Scroll apply at the
  * whole-stick level (never to individual directions or buttons).
  */
 typedef enum {
   CB_STICK_MODE_DIRECTIONAL = 0,
   CB_STICK_MODE_MOUSE,
+  CB_STICK_MODE_SCROLL,
 } CbStickMode;
 
 typedef enum {
@@ -172,6 +185,25 @@ typedef enum {
   CB_ACTION_MODE_SINGLE_TAP,
   CB_ACTION_MODE_TOGGLE,
 } CbActionMode;
+
+typedef enum {
+  CB_HAPTIC_OFF = 0,
+  CB_HAPTIC_SUBTLE,
+  CB_HAPTIC_MEDIUM,
+  CB_HAPTIC_STRONG,
+} CbHapticStrength;
+
+typedef enum {
+  CB_HAPTIC_PATTERN_PRESS = 0,
+  CB_HAPTIC_PATTERN_LONG_PRESS,
+  CB_HAPTIC_PATTERN_TOGGLE_ON,
+  CB_HAPTIC_PATTERN_TOGGLE_OFF,
+  CB_HAPTIC_PATTERN_GYRO_ON,
+  CB_HAPTIC_PATTERN_GYRO_OFF,
+  CB_HAPTIC_PATTERN_PORTAL_ACTIVE,
+  CB_HAPTIC_PATTERN_PROFILE_SWITCH,
+  CB_HAPTIC_PATTERN_TEST,
+} CbHapticPattern;
 
 typedef enum {
   CB_COMBO_ITEM_KEY = 0,
@@ -213,7 +245,8 @@ typedef struct {
 
 typedef struct {
   CbActionType type;
-  CbActionMode mode; /* Default (hold/repeat), Single Tap (pulse/1-step), or Toggle (latch) */
+  CbActionMode mode;       /* Default (hold/repeat), Single Tap (pulse/1-step), or Toggle (latch) */
+  CbHapticStrength haptic; /* Tactile controller pulse on trigger (default Off) */
   union {
     uint32_t keycode;
     uint32_t mouse_button;
@@ -229,6 +262,10 @@ typedef struct {
   double digital_threshold;
   double mouse_speed;
   double mouse_curve;
+  double scroll_speed;
+  double scroll_curve;
+  bool scroll_invert_x;
+  bool scroll_invert_y;
 } CbStickConfig;
 
 typedef enum {
@@ -254,6 +291,7 @@ typedef struct {
   double deadzone_dps;
   bool invert_x;
   bool invert_y;
+  CbHapticStrength haptic;
 } CbGyroConfig;
 
 typedef enum {
@@ -323,6 +361,9 @@ typedef struct {
   size_t active_profile_idx; /* invariant: < profiles->len */
   char *portal_restore_token;
   bool run_in_background;
+  bool vibration_enabled;
+  int vibration_intensity;
+  bool vibration_system_feedback;
 } CbAppConfig;
 
 /* Action constructors and helpers */
@@ -339,6 +380,14 @@ CbMacroStep cb_macro_step_delay(uint16_t delay_ms);
 bool cb_action_is_valid(const CbAction *action);
 char *cb_action_format_label(const CbAction *action);
 const char *cb_action_mode_to_display_name(CbActionMode mode);
+bool cb_haptic_strength_is_valid(CbHapticStrength strength);
+const char *cb_haptic_strength_to_display_name(CbHapticStrength strength);
+bool cb_compute_rumble_params(CbHapticStrength strength,
+                              CbHapticPattern pattern,
+                              int global_intensity_pct,
+                              uint16_t *out_low,
+                              uint16_t *out_high,
+                              uint32_t *out_duration_ms);
 
 /* Input metadata helpers */
 const char *cb_input_id_to_string(CbInputId input);
@@ -405,6 +454,12 @@ bool cb_mapping_config_set_stick_params(CbMappingConfig *mapping,
                                         double digital_threshold,
                                         double mouse_speed,
                                         double mouse_curve);
+bool cb_mapping_config_set_stick_scroll_params(CbMappingConfig *mapping,
+                                               CbStickId stick,
+                                               double scroll_speed,
+                                               double scroll_curve,
+                                               bool invert_x,
+                                               bool invert_y);
 void cb_mapping_config_set_trigger_threshold(CbMappingConfig *mapping,
                                              double threshold);
 void cb_mapping_config_set_scroll_rate(CbMappingConfig *mapping,
@@ -414,7 +469,8 @@ void cb_mapping_config_set_scroll_repeat_delay_ms(CbMappingConfig *mapping,
 
 /**
  * Returns false for directional inputs belonging to a stick currently set to
- * CB_STICK_MODE_MOUSE; returns true for all other valid inputs.
+ * a whole-stick mode (CB_STICK_MODE_MOUSE or CB_STICK_MODE_SCROLL); returns
+ * true for all other valid inputs.
  */
 bool cb_mapping_config_is_input_active(const CbMappingConfig *mapping,
                                        CbInputId input);
@@ -425,6 +481,9 @@ void cb_app_config_free(CbAppConfig *cfg);
 void cb_app_config_set_portal_restore_token(CbAppConfig *cfg,
                                             const char *token);
 void cb_app_config_set_run_in_background(CbAppConfig *cfg, bool enabled);
+void cb_app_config_set_vibration_enabled(CbAppConfig *cfg, bool enabled);
+void cb_app_config_set_vibration_intensity(CbAppConfig *cfg, int intensity_pct);
+void cb_app_config_set_vibration_system_feedback(CbAppConfig *cfg, bool enabled);
 
 CbMappingConfig *cb_app_config_get_active_mapping(CbAppConfig *cfg);
 const CbMappingConfig *cb_app_config_get_active_mapping_const(const CbAppConfig *cfg);

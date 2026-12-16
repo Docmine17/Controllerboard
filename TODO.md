@@ -84,3 +84,14 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 - [x] End-to-end live verification on Arch Linux / KDE Wayland (native + Flatpak: profiles CRUD/import/export, bottom controller selector across all 4 layouts, Background Portal, CLI & game wrapper)
 - [x] Run ASAN/LSAN/UBSAN checks across all test suites
 - [x] Bump version to `1.2.0`, update `metainfo.xml.in` and `README.md`, build `.flatpak` bundle, push tag `v1.2.0`, publish Gitea/GitHub releases, and close Gitea Project 1.2.0 + issues `#4`, `#5`, `#13`, `#15`, `#17`
+
+## Phase 16 (1.3.0) — Analog Stick Precision Scroll (#12) & Haptic Feedback (#14)
+- [x] Add `CB_STICK_MODE_SCROLL` with dedicated speed, acceleration curve, and vertical/horizontal invert parameters, smooth continuous scroll output (`ei_device_scroll_delta` + `ei_device_scroll_stop` / D-Bus `NotifyPointerAxis`), and UI updates in `CbStickDialog`, `CbControllerView`, and `CbWindow`
+- [x] Add `CbHapticStrength` (`Off / Subtle / Medium / Strong`) per action (`Press` and `Long Press`) and for Gyro activation, plus global Vibration controls (`Enable Vibration`, `Intensity (%)` with live test pulse, `Portal & Profile Feedback`) in `CbSettingsDialog`
+- [x] Implement SDL3 rumble support (`SDL_RumbleGamepad` + `SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN` capability probing) in `CbGamepadManager` and wire tactile patterns across `CbTranslator`, `CbApplication`, `CbBindingDialog`, `CbSensorsDialog`, and `CbSettingsDialog`
+- [x] Expand unit tests (`test-mapping`, `test-input-processor`, `test-translator`) and verify under ASAN/LSAN/UBSAN + live KDE Wayland testing
+
+## Phase 17 (1.3.0) — Photo-Faithful Controller SVGs (#16) & Gamepad Inhibition Docs (#6)
+- [x] Redesign `xbox.svg` (Series X), `playstation.svg` (DualSense), and `nintendo.svg` (Switch Pro) from real front/top reference photos without company logos, and fix `generic.svg` shoulder pedestal vs. `L1/R1` and `L2/R2` anatomy
+- [x] Document rootless environment-variable gamepad inhibition (SDL2/SDL3, Proton, Wine `winebus.sys=d`) in `README.md`
+- [x] Verify all 4 SVGs pass `test-svg-assets` (light/dark rendering, required IDs, spatial invariants, grip-cavity clearance) under native and ASAN/LSAN/UBSAN builds

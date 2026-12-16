@@ -31,6 +31,25 @@ flatpak install --user Controllerboard-1.2.0-x86_64.flatpak
 
 *(Requires the `org.gnome.Platform//51` runtime from Flathub.)*
 
+## Hiding the Physical Gamepad from Games
+
+If a game has native controller support that conflicts with Controllerboard's keyboard/mouse bindings, you can hide the physical gamepad from the launched game using environment variables — no root access or `udev` rules required.
+
+In Steam Launch Options (or before your game command in Heroic, Lutris, or Bottles):
+
+```bash
+# SDL2 / SDL3 native games and Proton (SDL backend)
+SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0000/0x0000 SDL_JOYSTICK_HIDAPI=0 PROTON_ENABLE_HIDRAW=0 %command%
+```
+
+If a Wine/Proton game still detects the controller outside SDL, also disable Wine's gamepad bus driver (keyboard and mouse continue working normally):
+
+```bash
+SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0000/0x0000 SDL_JOYSTICK_HIDAPI=0 PROTON_ENABLE_HIDRAW=0 WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}winebus.sys=d" %command%
+```
+
+*(Apply these variables to the game process, not to Controllerboard itself. Native Linux games that read `/dev/input/*` directly without SDL are not affected.)*
+
 ## Building from Source
 
 Dependencies: `meson`, `ninja`, `gtk4`, `libadwaita-1`, `json-glib-1.0`, `libevdev`, `sdl3`, `libei-1.0`, `librsvg-2.0`, `xkbcommon`.

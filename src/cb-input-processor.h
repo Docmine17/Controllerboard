@@ -44,6 +44,8 @@ typedef struct {
   bool active[CB_INPUT_COUNT];
   double mouse_vx;    /* Combined pointer velocity X in px/s (sticks + gyro) */
   double mouse_vy;    /* Combined pointer velocity Y in px/s (sticks + gyro) */
+  double scroll_vx;   /* Combined smooth scroll velocity X in logical px/s (sticks) */
+  double scroll_vy;   /* Combined smooth scroll velocity Y in logical px/s (sticks) */
   double pointer_dx;  /* Immediate relative pointer delta X in px (touchpad) */
   double pointer_dy;  /* Immediate relative pointer delta Y in px (touchpad) */
   double stick_x[2];  /* Post-deadzone rescaled X in [-1.0, 1.0] */

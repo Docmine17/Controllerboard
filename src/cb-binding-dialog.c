@@ -72,6 +72,7 @@ typedef struct {
   AdwToggleGroup *mode_group;
   AdwToggle *mode_toggles[3];
   GtkLabel *mode_subtitle_label;
+  AdwComboRow *haptic_row;
 
   /* Group 2A: Single Input */
   GtkWidget *input_group;
@@ -133,6 +134,7 @@ struct _CbBindingDialog {
 
 enum {
   SIGNAL_CHANGED,
+  SIGNAL_HAPTIC_PREVIEW,
   N_SIGNALS
 };
 
@@ -295,6 +297,35 @@ page_get_selected_mode(const SlotPage *sp)
 
   return toggle_idx_to_mode(page_is_macro_selected(sp),
                             adw_toggle_group_get_active(sp->mode_group));
+}
+
+static CbHapticStrength
+page_get_selected_haptic(const SlotPage *sp)
+{
+  if (sp->haptic_row == NULL)
+    return CB_HAPTIC_OFF;
+
+  guint sel = adw_combo_row_get_selected(sp->haptic_row);
+  if (sel <= (guint)CB_HAPTIC_STRONG)
+    return (CbHapticStrength)sel;
+  return CB_HAPTIC_OFF;
+}
+
+static void
+page_set_selected_haptic_ui(CbBindingDialog *self,
+                            SlotPage *sp,
+                            CbHapticStrength strength)
+{
+  if (sp->haptic_row == NULL)
+    return;
+
+  if (!cb_haptic_strength_is_valid(strength))
+    strength = CB_HAPTIC_OFF;
+
+  bool prev = self->updating_ui;
+  self->updating_ui = true;
+  adw_combo_row_set_selected(sp->haptic_row, (guint)strength);
+  self->updating_ui = prev;
 }
 
 static void
@@ -551,6 +582,8 @@ update_interactivity(CbBindingDialog *self)
       gtk_widget_set_sensitive(GTK_WIDGET(p->hold_delay_row), idle);
     gtk_widget_set_sensitive(GTK_WIDGET(p->type_row), idle);
     gtk_widget_set_sensitive(GTK_WIDGET(p->mode_group), idle);
+    if (p->haptic_row != NULL)
+      gtk_widget_set_sensitive(GTK_WIDGET(p->haptic_row), idle);
 
     gtk_widget_set_sensitive(GTK_WIDGET(p->add_key_btn), idle && !full);
     gtk_widget_set_sensitive(GTK_WIDGET(p->add_mouse_btn), idle && !full);
@@ -684,6 +717,11 @@ sync_page_ui(CbBindingDialog *self, SlotPage *sp, bool sync_from_mapping)
                                            : CB_ACTION_MODE_DEFAULT);
     adw_toggle_group_set_active(sp->mode_group,
                                 mode_to_toggle_idx(is_macro_type, mode));
+    CbHapticStrength haptic = (act != NULL && act->type != CB_ACTION_NONE)
+                                ? act->haptic
+                                : CB_HAPTIC_OFF;
+    if (sp->haptic_row != NULL)
+      adw_combo_row_set_selected(sp->haptic_row, (guint)haptic);
   }
 
   self->updating_ui = false;
@@ -698,10 +736,14 @@ sync_page_ui(CbBindingDialog *self, SlotPage *sp, bool sync_from_mapping)
 static void
 commit_single_input_action(CbBindingDialog *self, SlotPage *sp, CbAction action)
 {
-  if (action.type != CB_ACTION_NONE)
+  if (action.type != CB_ACTION_NONE) {
     action.mode = page_get_selected_mode(sp);
-  else
+    action.haptic = page_get_selected_haptic(sp);
+  } else {
     action.mode = CB_ACTION_MODE_DEFAULT;
+    action.haptic = CB_HAPTIC_OFF;
+    page_set_selected_haptic_ui(self, sp, CB_HAPTIC_OFF);
+  }
 
   sp->draft_macro.count = 0;
   store_slot_action(self, sp, action);
@@ -720,6 +762,7 @@ commit_draft_macro(CbBindingDialog *self, SlotPage *sp)
 
   if (sp->draft_macro.count == 0) {
     if (was_macro) {
+      page_set_selected_haptic_ui(self, sp, CB_HAPTIC_OFF);
       store_slot_action(self, sp, cb_action_none());
       sync_single_input_highlights(self, sp);
       update_capture_and_record_ui(self, sp);
@@ -737,6 +780,7 @@ commit_draft_macro(CbBindingDialog *self, SlotPage *sp)
 
   CbAction act = cb_action_macro(sp->draft_macro.steps, sp->draft_macro.count);
   act.mode = mode;
+  act.haptic = page_get_selected_haptic(sp);
   store_slot_action(self, sp, act);
   sync_single_input_highlights(self, sp);
   update_capture_and_record_ui(self, sp);
@@ -1366,9 +1410,54 @@ on_type_row_changed(GObject *object,
                         : (macro ? CB_ACTION_MODE_SINGLE_TAP : CB_ACTION_MODE_DEFAULT);
   sp->mode_touched_by_user = false;
   page_set_selected_mode_ui(self, sp, mode);
+  CbHapticStrength haptic = (cur != NULL && cur->type != CB_ACTION_NONE && cur_is_macro == macro)
+                              ? cur->haptic
+                              : CB_HAPTIC_OFF;
+  page_set_selected_haptic_ui(self, sp, haptic);
 
   sync_page_visibility(sp);
   update_interactivity(self);
+}
+
+static void
+on_haptic_row_changed(GObject *object,
+                      GParamSpec *pspec G_GNUC_UNUSED,
+                      gpointer user_data)
+{
+  CbBindingDialog *self = CB_BINDING_DIALOG(user_data);
+  if (self->updating_ui)
+    return;
+
+  SlotPage *sp = g_object_get_data(object, "slot-page");
+  if (sp == NULL)
+    return;
+
+  CbHapticStrength want = page_get_selected_haptic(sp);
+  if (want != CB_HAPTIC_OFF) {
+    CbActionMode mode = page_get_selected_mode(sp);
+    CbHapticPattern pat = CB_HAPTIC_PATTERN_PRESS;
+    if (mode == CB_ACTION_MODE_TOGGLE)
+      pat = CB_HAPTIC_PATTERN_TOGGLE_ON;
+    else if (sp->is_hold)
+      pat = CB_HAPTIC_PATTERN_LONG_PRESS;
+    g_signal_emit(self, signals[SIGNAL_HAPTIC_PREVIEW], 0, (int)want, (int)pat);
+  }
+
+  const CbAction *cur = get_slot_action(self, sp);
+  if (cur == NULL || cur->type == CB_ACTION_NONE)
+    return;
+
+  bool cur_is_macro = (cur->type == CB_ACTION_MACRO || cur->type == CB_ACTION_COMBO);
+  if (cur_is_macro != page_is_macro_selected(sp))
+    return;
+
+  if (want == cur->haptic)
+    return;
+
+  CbAction updated = *cur;
+  updated.haptic = want;
+  store_slot_action(self, sp, updated);
+  g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
 }
 
 static void
@@ -1690,6 +1779,20 @@ build_slot_page(CbBindingDialog *self, SlotPage *sp, bool is_hold)
                                           mode_group,
                                           &sp->mode_subtitle_label);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(cfg_group), behavior_row);
+
+  static const char *const HAPTIC_LEVELS[] = { "Off", "Subtle", "Medium", "Strong", NULL };
+  GtkWidget *haptic_row = adw_combo_row_new();
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(haptic_row), "Vibration");
+  adw_action_row_set_subtitle(ADW_ACTION_ROW(haptic_row),
+                              "Tactile pulse on the controller when triggered");
+  adw_combo_row_set_model(ADW_COMBO_ROW(haptic_row),
+                          G_LIST_MODEL(gtk_string_list_new(HAPTIC_LEVELS)));
+  g_object_set_data(G_OBJECT(haptic_row), "slot-page", sp);
+  g_signal_connect(haptic_row, "notify::selected",
+                   G_CALLBACK(on_haptic_row_changed), self);
+  sp->haptic_row = ADW_COMBO_ROW(haptic_row);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(cfg_group), haptic_row);
+
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page),
                            ADW_PREFERENCES_GROUP(cfg_group));
 
@@ -1968,6 +2071,14 @@ cb_binding_dialog_class_init(CbBindingDialogClass *klass)
     0,
     NULL, NULL, NULL,
     G_TYPE_NONE, 0);
+
+  signals[SIGNAL_HAPTIC_PREVIEW] = g_signal_new(
+    "haptic-preview",
+    G_TYPE_FROM_CLASS(klass),
+    G_SIGNAL_RUN_LAST,
+    0,
+    NULL, NULL, NULL,
+    G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
 }
 
 static void

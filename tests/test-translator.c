@@ -10,6 +10,9 @@ typedef enum {
   MOCK_EV_MOUSE_BTN,
   MOCK_EV_MOTION,
   MOCK_EV_SCROLL,
+  MOCK_EV_SCROLL_DELTA,
+  MOCK_EV_SCROLL_STOP,
+  MOCK_EV_HAPTIC,
 } MockEventKind;
 
 typedef struct {
@@ -20,6 +23,11 @@ typedef struct {
   double dy;
   CbScrollDir scroll_dir;
   int scroll_steps;
+  bool stop_x;
+  bool stop_y;
+  bool cancel;
+  CbHapticStrength haptic_strength;
+  CbHapticPattern haptic_pattern;
 } MockEvent;
 
 typedef struct {
@@ -75,11 +83,50 @@ rec_scroll(void *user_data, CbScrollDir dir, int steps)
   };
 }
 
+static void
+rec_scroll_delta(void *user_data, double dx, double dy)
+{
+  MockRecorder *rec = user_data;
+  g_assert_cmpuint(rec->count, <, G_N_ELEMENTS(rec->events));
+  rec->events[rec->count++] = (MockEvent){
+    .kind = MOCK_EV_SCROLL_DELTA,
+    .dx = dx,
+    .dy = dy,
+  };
+}
+
+static void
+rec_scroll_stop(void *user_data, bool stop_x, bool stop_y, bool cancel)
+{
+  MockRecorder *rec = user_data;
+  g_assert_cmpuint(rec->count, <, G_N_ELEMENTS(rec->events));
+  rec->events[rec->count++] = (MockEvent){
+    .kind = MOCK_EV_SCROLL_STOP,
+    .stop_x = stop_x,
+    .stop_y = stop_y,
+    .cancel = cancel,
+  };
+}
+
+static void
+rec_haptic(void *user_data, CbHapticStrength strength, CbHapticPattern pattern)
+{
+  MockRecorder *rec = user_data;
+  g_assert_cmpuint(rec->count, <, G_N_ELEMENTS(rec->events));
+  rec->events[rec->count++] = (MockEvent){
+    .kind = MOCK_EV_HAPTIC,
+    .haptic_strength = strength,
+    .haptic_pattern = pattern,
+  };
+}
+
 static const CbInputSink MOCK_SINK = {
   .send_key = rec_key,
   .send_mouse_button = rec_mouse_btn,
   .send_pointer_motion = rec_motion,
   .send_scroll = rec_scroll,
+  .send_scroll_delta = rec_scroll_delta,
+  .send_scroll_stop = rec_scroll_stop,
 };
 
 static void
@@ -933,6 +980,177 @@ test_touchpad_delta_and_sensor_disable_cleanup(void)
   g_assert_false(latched[CB_INPUT_TILT_LEFT]);
 }
 
+static void
+test_smooth_scroll_delta_and_stop(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+
+  /* Diagonal smooth scroll */
+  CbProcessedInputState st = {0};
+  st.scroll_vx = 200.0;
+  st.scroll_vy = 500.0;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.010, &mapping); /* dx=2.0, dy=5.0 */
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_SCROLL_DELTA);
+  g_assert_cmpfloat_with_epsilon(rec.events[0].dx, 2.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(rec.events[0].dy, 5.0, 1e-6);
+
+  /* Tiny dt while still tilted must NOT emit scroll_stop */
+  cb_translator_tick(&tr, 1e-8, &mapping);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  /* Straighten to vertical only -> emits delta(0, dy) and stops X only */
+  st.scroll_vx = 0.0;
+  st.scroll_vy = 500.0;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.010, &mapping);
+  g_assert_cmpuint(rec.count, ==, 3);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_SCROLL_DELTA);
+  g_assert_cmpfloat_with_epsilon(rec.events[1].dx, 0.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(rec.events[1].dy, 5.0, 1e-6);
+  g_assert_cmpint(rec.events[2].kind, ==, MOCK_EV_SCROLL_STOP);
+  g_assert_true(rec.events[2].stop_x);
+  g_assert_false(rec.events[2].stop_y);
+  g_assert_false(rec.events[2].cancel);
+
+  /* Return stick to center -> stops Y once, subsequent ticks emit nothing */
+  st.scroll_vy = 0.0;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.010, &mapping);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_cmpint(rec.events[3].kind, ==, MOCK_EV_SCROLL_STOP);
+  g_assert_false(rec.events[3].stop_x);
+  g_assert_true(rec.events[3].stop_y);
+  g_assert_false(rec.events[3].cancel);
+
+  cb_translator_tick(&tr, 0.010, &mapping);
+  g_assert_cmpuint(rec.count, ==, 4);
+
+  /* release_all while actively scrolling emits stop with cancel=true */
+  st.scroll_vx = -100.0;
+  st.scroll_vy = 100.0;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.010, &mapping);
+  g_assert_cmpuint(rec.count, ==, 5);
+
+  cb_translator_release_all(&tr);
+  g_assert_cmpuint(rec.count, ==, 6);
+  g_assert_cmpint(rec.events[5].kind, ==, MOCK_EV_SCROLL_STOP);
+  g_assert_true(rec.events[5].stop_x);
+  g_assert_true(rec.events[5].stop_y);
+  g_assert_true(rec.events[5].cancel);
+}
+
+static void
+test_haptic_callbacks_press_hold_toggle_and_macro(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+  cb_translator_set_haptic_callback(&tr, rec_haptic, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  cb_mapping_config_set_global_hold_delay_ms(&mapping, 200.0);
+
+  /* 1. Press + Long Press with different strengths */
+  CbAction p_act = cb_action_key(KEY_E);
+  p_act.haptic = CB_HAPTIC_SUBTLE;
+  CbAction h_act = cb_action_key(KEY_TAB);
+  h_act.haptic = CB_HAPTIC_STRONG;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, p_act));
+  g_assert_true(cb_mapping_config_set_hold_binding(&mapping, CB_INPUT_SOUTH, h_act));
+
+  /* Short press -> releases before 200 ms -> fires PRESS haptic */
+  CbProcessedInputState st = {0};
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.050, &mapping);
+  g_assert_cmpuint(rec.count, ==, 0);
+
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  /* Expect KEY_E down + HAPTIC(SUBTLE, PRESS) */
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_HAPTIC);
+  g_assert_cmpint(rec.events[1].haptic_strength, ==, CB_HAPTIC_SUBTLE);
+  g_assert_cmpint(rec.events[1].haptic_pattern, ==, CB_HAPTIC_PATTERN_PRESS);
+  cb_translator_tick(&tr, 0.030, &mapping); /* expires pulse */
+
+  /* Long press -> held past 200 ms -> fires LONG_PRESS haptic */
+  rec.count = 0;
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  for (int i = 0; i < 5; i++)
+    cb_translator_tick(&tr, 0.045, &mapping);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_KEY);
+  g_assert_cmpuint(rec.events[0].code, ==, KEY_TAB);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_HAPTIC);
+  g_assert_cmpint(rec.events[1].haptic_strength, ==, CB_HAPTIC_STRONG);
+  g_assert_cmpint(rec.events[1].haptic_pattern, ==, CB_HAPTIC_PATTERN_LONG_PRESS);
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+
+  /* 2. Toggle ON and OFF haptics, and NO TOGGLE_OFF on release_all */
+  CbAction tog = cb_action_key(KEY_LEFTSHIFT);
+  tog.mode = CB_ACTION_MODE_TOGGLE;
+  tog.haptic = CB_HAPTIC_MEDIUM;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_EAST, tog));
+
+  rec.count = 0;
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_HAPTIC);
+  g_assert_cmpint(rec.events[1].haptic_pattern, ==, CB_HAPTIC_PATTERN_TOGGLE_ON);
+
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 4);
+  g_assert_cmpint(rec.events[3].kind, ==, MOCK_EV_HAPTIC);
+  g_assert_cmpint(rec.events[3].haptic_pattern, ==, CB_HAPTIC_PATTERN_TOGGLE_OFF);
+
+  /* Latch again, then release_all -> must NOT fire TOGGLE_OFF */
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  rec.count = 0;
+  cb_translator_release_all(&tr);
+  g_assert_cmpuint(rec.count, ==, 1); /* only KEY_LEFTSHIFT release */
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_KEY);
+
+  /* 3. 0-ms one-shot scroll macro still emits PRESS haptic once */
+  CbMacroStep steps[1] = { cb_macro_step_scroll(CB_SCROLL_UP) };
+  CbAction m_act = cb_action_macro(steps, 1);
+  m_act.mode = CB_ACTION_MODE_SINGLE_TAP;
+  m_act.haptic = CB_HAPTIC_SUBTLE;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_WEST, m_act));
+
+  /* Reset state preserves haptic callback */
+  cb_translator_reset_state(&tr);
+  rec.count = 0;
+  memset(&st, 0, sizeof(st));
+  st.active[CB_INPUT_WEST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 2);
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_SCROLL);
+  g_assert_cmpint(rec.events[1].kind, ==, MOCK_EV_HAPTIC);
+  g_assert_cmpint(rec.events[1].haptic_strength, ==, CB_HAPTIC_SUBTLE);
+  g_assert_cmpint(rec.events[1].haptic_pattern, ==, CB_HAPTIC_PATTERN_PRESS);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -952,6 +1170,10 @@ main(int argc, char *argv[])
   g_test_add_func("/translator/stick_mode_switch_cancels_hold_and_latch", test_stick_mode_switch_cancels_hold_and_latch);
   g_test_add_func("/translator/touchpad_delta_and_sensor_disable_cleanup",
                   test_touchpad_delta_and_sensor_disable_cleanup);
+  g_test_add_func("/translator/smooth_scroll_delta_and_stop",
+                  test_smooth_scroll_delta_and_stop);
+  g_test_add_func("/translator/haptic_callbacks_press_hold_toggle_and_macro",
+                  test_haptic_callbacks_press_hold_toggle_and_macro);
 
   return g_test_run();
 }
