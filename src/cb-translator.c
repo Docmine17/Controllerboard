@@ -674,6 +674,33 @@ cb_translator_sync_without_emitting(CbTranslator *self,
   self->scroll_vy = isfinite(state->scroll_vy) ? state->scroll_vy : 0.0;
 }
 
+bool
+cb_translator_needs_tick(const CbTranslator *self)
+{
+  if (self == NULL)
+    return false;
+
+  if (fabs(self->mouse_vx) > 1e-4 || fabs(self->mouse_vy) > 1e-4)
+    return true;
+
+  if (fabs(self->scroll_vx) > 1e-4 || fabs(self->scroll_vy) > 1e-4 ||
+      self->smooth_scroll_active_x || self->smooth_scroll_active_y) {
+    return true;
+  }
+
+  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+    if (self->pulse_remaining[i] > 0.0 ||
+        self->macro_running[i] ||
+        self->hold_wait_active[i] ||
+        (self->held_actions[i].type == CB_ACTION_SCROLL &&
+         self->held_actions[i].mode != CB_ACTION_MODE_SINGLE_TAP)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 void
 cb_translator_get_latched(const CbTranslator *self,
                           bool out_latched[CB_INPUT_COUNT])

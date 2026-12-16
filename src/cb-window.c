@@ -29,6 +29,9 @@ struct _CbWindow {
   gulong switch_state_set_id;
   gulong input_clicked_id;
   gulong stick_clicked_id;
+  gulong toplevel_state_id;
+  GWeakRef tracked_surface_ref;
+  bool display_active;
 
   GArray *dropdown_ids; /* element-type: uint32_t */
   bool updating_profile_dropdown;
@@ -887,9 +890,88 @@ on_dropdown_selected(GObject *object G_GNUC_UNUSED,
 }
 
 static void
+detach_tracked_surface(CbWindow *self)
+{
+  GdkSurface *surf = g_weak_ref_get(&self->tracked_surface_ref);
+  if (surf != NULL) {
+    g_clear_signal_handler(&self->toplevel_state_id, surf);
+    g_object_unref(surf);
+  } else {
+    self->toplevel_state_id = 0;
+  }
+  g_weak_ref_set(&self->tracked_surface_ref, NULL);
+}
+
+static void
+update_display_active(CbWindow *self)
+{
+  bool active = gtk_widget_get_mapped(GTK_WIDGET(self)) &&
+                gtk_widget_get_visible(GTK_WIDGET(self));
+  if (active) {
+    GdkSurface *surf = g_weak_ref_get(&self->tracked_surface_ref);
+    if (surf != NULL && GDK_IS_TOPLEVEL(surf)) {
+      GdkToplevelState st = gdk_toplevel_get_state(GDK_TOPLEVEL(surf));
+      if ((st & (GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED)) != 0)
+        active = false;
+    }
+    g_clear_object(&surf);
+  }
+
+  if (self->display_active == active)
+    return;
+
+  self->display_active = active;
+  if (!active && self->controller_view != NULL)
+    cb_controller_view_release_caches(self->controller_view);
+
+  CbApplication *app = get_cb_app(self);
+  if (app != NULL)
+    cb_application_notify_window_display_state(app, active);
+}
+
+static void
+on_toplevel_state_changed(GObject *surface G_GNUC_UNUSED,
+                          GParamSpec *pspec G_GNUC_UNUSED,
+                          gpointer user_data)
+{
+  update_display_active(CB_WINDOW(user_data));
+}
+
+static void
+cb_window_map(GtkWidget *widget)
+{
+  CbWindow *self = CB_WINDOW(widget);
+  GTK_WIDGET_CLASS(cb_window_parent_class)->map(widget);
+
+  detach_tracked_surface(self);
+  GdkSurface *surf = gtk_native_get_surface(GTK_NATIVE(self));
+  if (surf != NULL && GDK_IS_TOPLEVEL(surf)) {
+    g_weak_ref_set(&self->tracked_surface_ref, surf);
+    self->toplevel_state_id = g_signal_connect(surf,
+                                               "notify::state",
+                                               G_CALLBACK(on_toplevel_state_changed),
+                                               self);
+  }
+
+  update_display_active(self);
+}
+
+static void
+cb_window_unmap(GtkWidget *widget)
+{
+  CbWindow *self = CB_WINDOW(widget);
+  detach_tracked_surface(self);
+  GTK_WIDGET_CLASS(cb_window_parent_class)->unmap(widget);
+  update_display_active(self);
+}
+
+static void
 cb_window_dispose(GObject *object)
 {
   CbWindow *self = CB_WINDOW(object);
+  CbApplication *app = get_cb_app(self);
+
+  detach_tracked_surface(self);
 
   /* Disconnect all signals BEFORE disposing template widgets */
   if (self->gamepad_manager != NULL) {
@@ -921,10 +1003,21 @@ cb_window_dispose(GObject *object)
     g_clear_signal_handler(&self->switch_state_set_id, self->enable_switch);
 
   if (self->active_dialog_uses_sensor_preview) {
-    CbApplication *app = get_cb_app(self);
     if (app != NULL)
       cb_application_set_sensor_preview_active(app, false);
     self->active_dialog_uses_sensor_preview = false;
+  }
+
+  if (self->active_dialog_pauses_translation || self->nested_binding_dialog != NULL) {
+    if (app != NULL)
+      cb_application_set_translation_paused(app, false);
+    self->active_dialog_pauses_translation = false;
+  }
+
+  if (self->display_active) {
+    self->display_active = false;
+    if (app != NULL)
+      cb_application_notify_window_display_state(app, false);
   }
 
   self->nested_binding_dialog = NULL;
@@ -936,11 +1029,19 @@ cb_window_dispose(GObject *object)
 }
 
 static void
+cb_window_finalize(GObject *object)
+{
+  CbWindow *self = CB_WINDOW(object);
+  g_weak_ref_clear(&self->tracked_surface_ref);
+  G_OBJECT_CLASS(cb_window_parent_class)->finalize(object);
+}
+
+static bool
 hide_to_background(CbWindow *self)
 {
   CbApplication *app = get_cb_app(self);
 
-  /* 1. Clear tracked dialog flags synchronously before hiding so animations
+  /* 1. Clear tracked dialog flags synchronously before closing so animations
    * paused by unmapping can never leave translation paused or sensors active. */
   self->nested_binding_dialog = NULL;
   self->active_dialog = NULL;
@@ -973,10 +1074,23 @@ hide_to_background(CbWindow *self)
   /* 3. Synchronously flush any pending config edits */
   save_config_or_toast(self, true);
 
-  /* 4. Hold application and hide window */
-  if (app != NULL)
+  /* 4. Hold application before destroying or hiding the window */
+  bool should_destroy = true;
+  if (app != NULL) {
     cb_application_enter_background(app);
-  gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
+    CbPortalBackend *portal = cb_application_get_portal_backend(app);
+    if ((portal != NULL &&
+         cb_portal_backend_get_state(portal) == CB_PORTAL_STATE_CONNECTING) ||
+        cb_application_is_background_request_pending(app)) {
+      should_destroy = false;
+    }
+    cb_application_schedule_memory_trim(app);
+  }
+
+  if (!should_destroy)
+    gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
+
+  return should_destroy;
 }
 
 static void
@@ -1003,7 +1117,8 @@ on_close_bg_verified(CbBackgroundPortal *portal G_GNUC_UNUSED,
   self->closing_to_background = false;
 
   if (result == CB_BG_RESULT_GRANTED || result == CB_BG_RESULT_UNAVAILABLE_FALLBACK) {
-    hide_to_background(self);
+    if (hide_to_background(self))
+      gtk_window_destroy(GTK_WINDOW(self));
   } else {
     cb_window_sync_settings_dialog(self);
     cb_window_add_toast(self,
@@ -1043,8 +1158,7 @@ cb_window_close_request(GtkWindow *window)
     return TRUE;
   }
 
-  hide_to_background(self);
-  return TRUE;
+  return hide_to_background(self) ? FALSE : TRUE;
 }
 
 static void
@@ -1055,6 +1169,9 @@ cb_window_class_init(CbWindowClass *klass)
   GtkWindowClass *window_class = GTK_WINDOW_CLASS(klass);
 
   object_class->dispose = cb_window_dispose;
+  object_class->finalize = cb_window_finalize;
+  widget_class->map = cb_window_map;
+  widget_class->unmap = cb_window_unmap;
   window_class->close_request = cb_window_close_request;
 
   gtk_widget_class_set_template_from_resource(
@@ -1073,6 +1190,7 @@ cb_window_class_init(CbWindowClass *klass)
 static void
 cb_window_init(CbWindow *self)
 {
+  g_weak_ref_init(&self->tracked_surface_ref, NULL);
   gtk_widget_init_template(GTK_WIDGET(self));
   gtk_stack_set_visible_child_name(self->main_stack, "empty");
 
@@ -1220,6 +1338,9 @@ cb_window_new(AdwApplication *app,
   CbApplication *cb_app = get_cb_app(self);
   if (cb_app != NULL) {
     cb_window_set_processed_state(self, cb_application_get_processed_state(cb_app));
+    bool latched[CB_INPUT_COUNT];
+    cb_application_get_latched_state(cb_app, latched);
+    cb_window_set_latched_state(self, latched);
     if (cb_application_get_portal_backend(cb_app) != NULL) {
       cb_window_sync_portal_state(
         self,
@@ -1371,6 +1492,13 @@ cb_window_add_toast(CbWindow *self, const char *title)
   AdwToast *toast = adw_toast_new(title);
   adw_toast_set_use_markup(toast, FALSE);
   adw_toast_overlay_add_toast(self->toast_overlay, toast);
+}
+
+bool
+cb_window_is_display_active(CbWindow *self)
+{
+  g_return_val_if_fail(CB_IS_WINDOW(self), false);
+  return self->display_active;
 }
 
 GtkBox *

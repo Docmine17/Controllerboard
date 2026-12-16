@@ -103,6 +103,12 @@ void cb_input_processor_process(const CbMappingConfig *mapping,
                                 CbProcessedInputState *out);
 
 /**
+ * Return true if any time-limited gesture pulse (e.g. Quick Flick) is
+ * currently active and awaiting expiration.
+ */
+bool cb_input_processor_has_active_pulses(const CbProcessedInputState *state);
+
+/**
  * Expire any active Quick Flick gesture pulse once now_us reaches its end time.
  * Returns true if any active[] flag changed.
  */

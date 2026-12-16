@@ -20,6 +20,9 @@
     {
       "name": "controllerboard",
       "buildsystem": "meson",
+      "config-opts": [
+        "--buildtype=debugoptimized"
+      ],
       "sources": [
         {
           "type": "dir",

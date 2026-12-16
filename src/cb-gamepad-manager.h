@@ -34,10 +34,24 @@ bool cb_gamepad_capabilities_has_sensors_or_touchpad(const CbGamepadCapabilities
 bool cb_gamepad_capabilities_equal(const CbGamepadCapabilities *a,
                                    const CbGamepadCapabilities *b);
 
+#define CB_GAMEPAD_POLL_ACTIVE_MS 8u   /* ~125 Hz during active translation or sensor preview */
+#define CB_GAMEPAD_POLL_UI_MS     16u  /* ~60 Hz for visible UI preview while portal inactive */
+#define CB_GAMEPAD_POLL_IDLE_MS   250u /* 4 Hz hotplug-only when idle/minimized/no controller */
+
+typedef void (*CbGamepadTickCallback)(CbGamepadManager *manager,
+                                      gpointer user_data);
+
 CbGamepadManager *cb_gamepad_manager_new(void);
 
 bool cb_gamepad_manager_start(CbGamepadManager *self);
 void cb_gamepad_manager_shutdown(CbGamepadManager *self);
+
+void cb_gamepad_manager_set_poll_interval_ms(CbGamepadManager *self,
+                                             guint interval_ms);
+guint cb_gamepad_manager_get_poll_interval_ms(CbGamepadManager *self);
+void cb_gamepad_manager_set_tick_callback(CbGamepadManager *self,
+                                          CbGamepadTickCallback cb,
+                                          gpointer user_data);
 
 void cb_gamepad_manager_set_sensor_demand(CbGamepadManager *self,
                                           bool want_gyro,

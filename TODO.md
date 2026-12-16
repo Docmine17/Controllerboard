@@ -95,3 +95,12 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 - [x] Redesign `xbox.svg` (Series X), `playstation.svg` (DualSense), and `nintendo.svg` (Switch Pro) from real front/top reference photos without company logos, and fix `generic.svg` shoulder pedestal vs. `L1/R1` and `L2/R2` anatomy
 - [x] Document rootless environment-variable gamepad inhibition (SDL2/SDL3, Proton, Wine `winebus.sys=d`) in `README.md`
 - [x] Verify all 4 SVGs pass `test-svg-assets` (light/dark rendering, required IDs, spatial invariants, grip-cavity clearance) under native and ASAN/LSAN/UBSAN builds
+
+## Phase 18 (1.3.0) — Profiling (#7) & Performance / Memory Optimizations (#19)
+- [x] Profile baseline CPU, wakeups, syscalls, and memory across `--background` and GUI modes (`strace`, `perf stat`, `gprofng`, `/proc/<pid>/smaps*`)
+- [x] Implement adaptive `CbGamepadManager` polling (`8 ms` active / `16 ms` UI preview / `250 ms` idle/minimized/no-controller) and demand-gated SDL3 IMU sensor streaming
+- [x] Unify translation tick into the `CbGamepadManager` poll callback with demand detection (`cb_translator_needs_tick`, `cb_input_processor_has_active_pulses`) and cached `latched` UI sync
+- [x] Track `GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED` in `CbWindow`, skip hidden/minimized UI updates, destroy `CbWindow` on hide-to-background with `malloc_trim(0)`, and add `gdk_surface_is_destroyed` guards in `CbPortalBackend`
+- [x] Optimize `CbControllerView` with lazy SVG loading, 500 ms `RsvgHandle` auto-release + `release_caches()`, cached Pango font/layout & preformatted callout labels, and `--buildtype=debugoptimized` in Flatpak manifest
+- [x] Expand unit tests (`test-translator`, `test-input-processor`), verify under native and ASAN/LSAN/UBSAN builds, and measure Before vs. After benchmark
+- [x] Bump version to `1.3.0`, update `metainfo.xml.in`, `README.md`, and main screenshot, build `.flatpak` bundle, tag `v1.3.0`, publish Gitea/GitHub releases, and close Gitea Project 1.3.0 + issues `#6`, `#7`, `#12`, `#14`, `#16`, `#19`

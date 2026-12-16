@@ -634,6 +634,29 @@ test_precision_scroll_stick_mode(void)
   g_assert_cmpfloat(state.scroll_vy, <, -500.0);
 }
 
+static void
+test_has_active_pulses_safety(void)
+{
+  /* Zero-initialized state (flick_active_dir == 0 == CB_INPUT_SOUTH) must be false */
+  CbProcessedInputState zero = {0};
+  g_assert_false(cb_input_processor_has_active_pulses(NULL));
+  g_assert_false(cb_input_processor_has_active_pulses(&zero));
+
+  zero.flick_pulse_until_us = 50000;
+  g_assert_false(cb_input_processor_has_active_pulses(&zero));
+
+  /* Real tilt pulse is detected and clears cleanly upon expiration */
+  zero.flick_active_dir = CB_INPUT_TILT_LEFT;
+  zero.active[CB_INPUT_TILT_LEFT] = true;
+  g_assert_true(cb_input_processor_has_active_pulses(&zero));
+
+  g_assert_false(cb_input_processor_expire_pulses(&zero, 40000));
+  g_assert_true(cb_input_processor_has_active_pulses(&zero));
+
+  g_assert_true(cb_input_processor_expire_pulses(&zero, 60000));
+  g_assert_false(cb_input_processor_has_active_pulses(&zero));
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -649,6 +672,7 @@ main(int argc, char *argv[])
   g_test_add_func("/input/tilt_calibration_spherical_and_hysteresis",
                   test_tilt_calibration_spherical_and_hysteresis);
   g_test_add_func("/input/precision_scroll_stick_mode", test_precision_scroll_stick_mode);
+  g_test_add_func("/input/has_active_pulses_safety", test_has_active_pulses_safety);
 
   return g_test_run();
 }

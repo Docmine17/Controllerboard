@@ -14,11 +14,12 @@
 
 - **Automatic layout detection (SDL3):** Interactive SVG diagrams for **Xbox**, **PlayStation**, **Nintendo**, and **Generic** controllers, plus dynamic **Extra Buttons** when exposed by the hardware.
 - **Live visual feedback:** Real-time pressed button highlights, latched toggle indicators, and analog stick deflection synced with Adwaita light, dark, high-contrast, and accent colors.
-- **Flexible analog sticks:** Bind each stick as whole-stick analog **Mouse** movement (with deadzone, speed, and response curve) or **Directional** digital actions.
-- **Press, Long Press & Macros:** Assign both Press and Long Press actions per input (with global and per-input hold delay), choose **Default**, **Single Tap**, or **Toggle** behavior, or build multi-key **Macros** with step editing and live recording.
+- **Flexible analog sticks:** Bind each stick as whole-stick analog **Mouse** movement, **Precision Scroll** (smooth vertical and horizontal scrolling with deadzone, speed, curve, and axis inversion), or **Directional** digital actions.
+- **Press, Long Press, Macros & Haptics:** Assign both Press and Long Press actions per input (with global and per-input hold delay), choose **Default**, **Single Tap**, or **Toggle** behavior, build multi-key **Macros** with step editing and live recording, and enable per-action, gyro, and system **Haptic Feedback** (Subtle, Medium, Strong) with a global master intensity slider.
 - **Motion sensors & Touchpad:** Configure **Gyroscope-to-Mouse** (Off, Always On, Hold, Long Press, Toggle; Player Space / Yaw / Roll), **Tilt & Quick Flick** 4-way gestures with auto-recenter, and PlayStation **Touchpad** modes (**Off**, **Trackpad Mouse**, **Split Click**).
 - **Named profiles & unified Settings:** Switch profiles directly from the header bar, manage profiles (create, duplicate, rename, delete, import/export `.json`) and per-profile thresholds in **Settings** (`Ctrl+,`), and copy ready-to-paste per-game launch commands.
 - **Background Portal & CLI:** Keep translating inputs when the window is closed via `org.freedesktop.portal.Background`, control a running instance from the terminal (`--profile`, `--enable`, `--disable`, `--toggle`, `--status`, `--list-profiles`, `--background`, `--quit`), or launch games with automatic profile switching and restore (`controllerboard run --profile "Game" -- %command%`).
+- **Low-overhead background & minimized mode:** Adaptive SDL3 polling, demand-gated motion sensors, unified translation tick, and automatic UI/window cache release keep idle background CPU at ~0%.
 - **Safe local persistence:** Automatically saves profiles, app settings, and portal restore tokens to `~/.config/controllerboard/config.json`.
 
 ## Installation
@@ -26,7 +27,7 @@
 Download the latest `.flatpak` bundle from the [Releases](https://github.com/Docmine17/Controllerboard/releases) page and install it:
 
 ```bash
-flatpak install --user Controllerboard-1.2.0-x86_64.flatpak
+flatpak install --user Controllerboard-1.3.0-x86_64.flatpak
 ```
 
 *(Requires the `org.gnome.Platform//51` runtime from Flathub.)*

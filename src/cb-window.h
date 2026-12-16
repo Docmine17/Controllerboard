@@ -30,6 +30,7 @@ void cb_window_sync_profiles(CbWindow *self, bool active_mapping_replaced);
 void cb_window_sync_settings_dialog(CbWindow *self);
 void cb_window_show_page(CbWindow *self, const char *page_name);
 void cb_window_add_toast(CbWindow *self, const char *title);
+bool cb_window_is_display_active(CbWindow *self);
 
 GtkBox *cb_window_get_canvas_container(CbWindow *self);
 GtkDropDown *cb_window_get_profile_dropdown(CbWindow *self);

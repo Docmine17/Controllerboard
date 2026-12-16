@@ -677,6 +677,14 @@ cb_input_processor_process(const CbMappingConfig *mapping,
 }
 
 bool
+cb_input_processor_has_active_pulses(const CbProcessedInputState *state)
+{
+  return state != NULL &&
+         cb_input_id_is_tilt(state->flick_active_dir) &&
+         state->flick_pulse_until_us > 0;
+}
+
+bool
 cb_input_processor_expire_pulses(CbProcessedInputState *state, int64_t now_us)
 {
   if (state == NULL || !cb_input_id_is_tilt(state->flick_active_dir))

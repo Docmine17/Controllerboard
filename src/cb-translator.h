@@ -116,6 +116,13 @@ void cb_translator_sync_without_emitting(CbTranslator *self,
                                          const CbProcessedInputState *state);
 
 /**
+ * Return true if the translator currently has any time-dependent work pending
+ * (Single Tap pulses, running Macros, continuous mouse/scroll velocity or
+ * active smooth-scroll stop, delayed scroll repeat, or Long Press hold waits).
+ */
+bool cb_translator_needs_tick(const CbTranslator *self);
+
+/**
  * Copy currently latched Toggle input flags into out_latched[CB_INPUT_COUNT].
  */
 void cb_translator_get_latched(const CbTranslator *self,

@@ -5,6 +5,10 @@
 #include <math.h>
 #include <string.h>
 
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+#include <malloc.h>
+#endif
+
 #define CB_MAX_CALLOUTS 32
 
 typedef enum {
@@ -33,6 +37,10 @@ typedef struct {
   /* Elbow point before horizontal tail into pill */
   double elbow_x;
   double elbow_y;
+
+  /* Cached formatted callout text (rebuilt on mapping/layout changes) */
+  char *display_label;
+  bool mapped;
 } CalloutItem;
 
 typedef enum {
@@ -53,11 +61,19 @@ struct _CbControllerView {
   GBytes *svg_bytes;
   RsvgHandle *svg_handle;
   CbSvgGeometry geom;
+  bool layout_loaded;
+  bool geom_valid;
+  guint svg_release_source_id;
 
   GdkTexture *svg_texture;
   int cached_phys_w;
   int cached_phys_h;
   bool texture_dirty;
+
+  /* Cached Pango objects for zero-allocation callout redraws */
+  PangoFontDescription *callout_font;
+  PangoLayout *callout_layout;
+  guint callout_pango_serial;
 
   /* Theme state from AdwStyleManager */
   AdwStyleManager *style_manager;
@@ -99,8 +115,10 @@ static guint signals[N_SIGNALS];
 G_DEFINE_FINAL_TYPE(CbControllerView, cb_controller_view, GTK_TYPE_WIDGET)
 
 static void update_theme_colors(CbControllerView *self);
-static void reload_svg_handle(CbControllerView *self);
+static void load_layout_bytes(CbControllerView *self);
 static void rebuild_layout(CbControllerView *self, int width, int height);
+static void clear_callouts(CbControllerView *self);
+static void refresh_callout_labels(CbControllerView *self);
 
 static bool
 point_in_rect(double px, double py, double x, double y, double w, double h)
@@ -367,9 +385,45 @@ populate_rail(CbControllerView *self,
 }
 
 static void
+clear_callouts(CbControllerView *self)
+{
+  for (size_t i = 0; i < self->callout_count; i++)
+    g_clear_pointer(&self->callouts[i].display_label, g_free);
+  self->callout_count = 0;
+}
+
+static void
+refresh_callout_labels(CbControllerView *self)
+{
+  for (size_t i = 0; i < self->callout_count; i++) {
+    CalloutItem *item = &self->callouts[i];
+    g_clear_pointer(&item->display_label, g_free);
+    item->mapped = false;
+
+    g_autofree char *action_label = NULL;
+    if (item->is_stick_mouse) {
+      item->mapped = true;
+      action_label = g_strdup(stick_whole_short_label(self, item->stick_id));
+    } else if (self->mapping != NULL) {
+      action_label = cb_mapping_config_format_input_label(self->mapping,
+                                                          item->input_id);
+      item->mapped = (action_label != NULL);
+    }
+
+    if (item->prefix_tag != NULL) {
+      item->display_label = g_strdup_printf("%s  %s",
+                                            item->prefix_tag,
+                                            action_label != NULL ? action_label : "—");
+    } else {
+      item->display_label = g_strdup(action_label != NULL ? action_label : "—");
+    }
+  }
+}
+
+static void
 rebuild_layout(CbControllerView *self, int width, int height)
 {
-  self->callout_count = 0;
+  clear_callouts(self);
 
   if (width <= 0 || height <= 0)
     return;
@@ -508,6 +562,8 @@ rebuild_layout(CbControllerView *self, int width, int height)
 
   populate_rail(self, CALLOUT_SIDE_RIGHT, right_specs, right_n,
                 W - pad_x - pill_w, pill_w, elbow_tail, pad_y, H - pad_y);
+
+  refresh_callout_labels(self);
 }
 
 static void
@@ -530,15 +586,34 @@ update_theme_colors(CbControllerView *self)
   }
 }
 
-static void
-reload_svg_handle(CbControllerView *self)
+static gboolean
+on_svg_release_timeout(gpointer user_data)
 {
+  CbControllerView *self = CB_CONTROLLER_VIEW(user_data);
+  self->svg_release_source_id = 0;
   g_clear_object(&self->svg_handle);
-  g_clear_object(&self->svg_texture);
-  self->texture_dirty = true;
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+  malloc_trim(0);
+#endif
+  return G_SOURCE_REMOVE;
+}
+
+static void
+schedule_svg_handle_release(CbControllerView *self)
+{
+  g_clear_handle_id(&self->svg_release_source_id, g_source_remove);
+  if (self->svg_handle != NULL)
+    self->svg_release_source_id = g_timeout_add(500, on_svg_release_timeout, self);
+}
+
+static bool
+ensure_svg_handle(CbControllerView *self)
+{
+  if (self->svg_handle != NULL)
+    return true;
 
   if (self->svg_bytes == NULL)
-    return;
+    return false;
 
   g_autoptr(GError) error = NULL;
   self->svg_handle = cb_svg_load_from_bytes(self->svg_bytes,
@@ -547,19 +622,33 @@ reload_svg_handle(CbControllerView *self)
                                             &error);
   if (self->svg_handle == NULL) {
     g_warning("Failed to load themed SVG handle: %s", error ? error->message : "unknown");
-    return;
+    return false;
   }
 
-  if (!cb_svg_extract_geometry(self->svg_handle, &self->geom, &error)) {
-    g_warning("Failed to extract SVG element geometry: %s",
-              error ? error->message : "unknown");
+  if (!self->geom_valid) {
+    if (cb_svg_extract_geometry(self->svg_handle, &self->geom, &error)) {
+      self->geom_valid = true;
+    } else {
+      g_warning("Failed to extract SVG element geometry: %s",
+                error ? error->message : "unknown");
+    }
   }
+
+  return true;
 }
 
 static void
 load_layout_bytes(CbControllerView *self)
 {
+  g_clear_handle_id(&self->svg_release_source_id, g_source_remove);
+  g_clear_object(&self->svg_handle);
+  g_clear_object(&self->svg_texture);
   g_clear_pointer(&self->svg_bytes, g_bytes_unref);
+  self->cached_phys_w = 0;
+  self->cached_phys_h = 0;
+  self->texture_dirty = true;
+  self->geom_valid = false;
+  memset(&self->geom, 0, sizeof(self->geom));
 
   const char *res_path = cb_svg_resource_path_for_layout(self->layout);
   g_autoptr(GError) error = NULL;
@@ -570,15 +659,19 @@ load_layout_bytes(CbControllerView *self)
     g_warning("Failed to load SVG resource '%s': %s",
               res_path,
               error ? error->message : "unknown");
+    self->layout_loaded = false;
+    return;
   }
 
-  reload_svg_handle(self);
+  self->layout_loaded = true;
+  if (ensure_svg_handle(self))
+    schedule_svg_handle_release(self);
 }
 
 static void
 ensure_svg_texture(CbControllerView *self)
 {
-  if (self->svg_handle == NULL || self->svg_w <= 1.0 || self->svg_h <= 1.0)
+  if (self->svg_w <= 1.0 || self->svg_h <= 1.0)
     return;
 
   int scale = gtk_widget_get_scale_factor(GTK_WIDGET(self));
@@ -594,6 +687,12 @@ ensure_svg_texture(CbControllerView *self)
       self->cached_phys_h == phys_h) {
     return;
   }
+
+  if (!self->layout_loaded)
+    load_layout_bytes(self);
+
+  if (!ensure_svg_handle(self))
+    return;
 
   g_clear_object(&self->svg_texture);
 
@@ -623,6 +722,7 @@ ensure_svg_texture(CbControllerView *self)
     self->cached_phys_w = phys_w;
     self->cached_phys_h = phys_h;
     self->texture_dirty = false;
+    schedule_svg_handle_release(self);
   } else {
     g_warning("Failed to render controller SVG: %s",
               error ? error->message : "unknown");
@@ -776,35 +876,33 @@ draw_callouts(CbControllerView *self, cairo_t *cr)
   double fg = self->dark ? 1.0 : 0.14;
 
   PangoContext *pango_ctx = gtk_widget_get_pango_context(GTK_WIDGET(self));
-  g_autoptr(PangoLayout) layout = pango_layout_new(pango_ctx);
-  pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-  pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
-
-  PangoFontDescription *font = pango_font_description_from_string("Sans SemiBold 9");
-  pango_layout_set_font_description(layout, font);
-  pango_font_description_free(font);
+  guint serial = pango_context_get_serial(pango_ctx);
+  if (self->callout_layout == NULL) {
+    self->callout_layout = pango_layout_new(pango_ctx);
+    pango_layout_set_ellipsize(self->callout_layout, PANGO_ELLIPSIZE_END);
+    pango_layout_set_alignment(self->callout_layout, PANGO_ALIGN_CENTER);
+    if (self->callout_font != NULL)
+      pango_layout_set_font_description(self->callout_layout, self->callout_font);
+    self->callout_pango_serial = serial;
+  } else if (self->callout_pango_serial != serial) {
+    pango_layout_context_changed(self->callout_layout);
+    self->callout_pango_serial = serial;
+  }
+  PangoLayout *layout = self->callout_layout;
 
   for (size_t i = 0; i < self->callout_count; i++) {
     const CalloutItem *item = &self->callouts[i];
 
     bool active = false;
     bool hovered = false;
-    bool mapped = false;
-    g_autofree char *action_label = NULL;
+    bool mapped = item->mapped;
 
     if (item->is_stick_mouse) {
-      mapped = true;
       active = is_stick_deflected(self, item->stick_id);
       hovered = (self->hover_kind == HOVER_STICK && self->hover_stick == item->stick_id);
-      action_label = g_strdup(stick_whole_short_label(self, item->stick_id));
     } else {
       active = self->input_state.active[item->input_id] || self->latched_state[item->input_id];
       hovered = (self->hover_kind == HOVER_INPUT && self->hover_input == item->input_id);
-      if (self->mapping != NULL) {
-        action_label = cb_mapping_config_format_input_label(self->mapping,
-                                                            item->input_id);
-        mapped = (action_label != NULL);
-      }
     }
 
     /* 1. Draw leader line: anchor dot -> elbow -> horizontal tail into pill */
@@ -884,15 +982,8 @@ draw_callouts(CbControllerView *self, cairo_t *cr)
       cairo_stroke(cr);
     }
 
-    /* 3. Draw pill text */
-    g_autofree char *display = NULL;
-    if (item->prefix_tag != NULL) {
-      display = g_strdup_printf("%s  %s",
-                                item->prefix_tag,
-                                action_label != NULL ? action_label : "—");
-    } else {
-      display = g_strdup(action_label != NULL ? action_label : "—");
-    }
+    /* 3. Draw pill text (cached per mapping/layout rebuild) */
+    const char *display = (item->display_label != NULL) ? item->display_label : "—";
 
     double inner_w = fmax(12.0, item->pill_w - 14.0);
     pango_layout_set_width(layout, (int)(inner_w * PANGO_SCALE));
@@ -1144,8 +1235,23 @@ on_style_changed(GObject *object G_GNUC_UNUSED,
                  gpointer user_data)
 {
   CbControllerView *self = CB_CONTROLLER_VIEW(user_data);
+  bool old_dark = self->dark;
+  bool old_hc = self->high_contrast;
+
   update_theme_colors(self);
-  reload_svg_handle(self);
+  g_clear_object(&self->callout_layout);
+  self->callout_pango_serial = 0;
+
+  /* Only dark/high-contrast affect the SVG stylesheet; accent color does not */
+  if (self->dark != old_dark || self->high_contrast != old_hc) {
+    g_clear_handle_id(&self->svg_release_source_id, g_source_remove);
+    g_clear_object(&self->svg_handle);
+    g_clear_object(&self->svg_texture);
+    self->cached_phys_w = 0;
+    self->cached_phys_h = 0;
+    self->texture_dirty = true;
+  }
+
   gtk_widget_queue_draw(GTK_WIDGET(self));
 }
 
@@ -1155,6 +1261,8 @@ on_scale_factor_changed(GObject *object G_GNUC_UNUSED,
                         gpointer user_data)
 {
   CbControllerView *self = CB_CONTROLLER_VIEW(user_data);
+  g_clear_object(&self->callout_layout);
+  self->callout_pango_serial = 0;
   self->texture_dirty = true;
   gtk_widget_queue_draw(GTK_WIDGET(self));
 }
@@ -1188,8 +1296,18 @@ cb_controller_view_size_allocate(GtkWidget *widget,
   CbControllerView *self = CB_CONTROLLER_VIEW(widget);
   GTK_WIDGET_CLASS(cb_controller_view_parent_class)->size_allocate(widget, width, height, baseline);
 
+  if (!self->layout_loaded && width > 0 && height > 0)
+    load_layout_bytes(self);
+
   rebuild_layout(self, width, height);
   self->texture_dirty = true;
+}
+
+static void
+cb_controller_view_unrealize(GtkWidget *widget)
+{
+  cb_controller_view_release_caches(CB_CONTROLLER_VIEW(widget));
+  GTK_WIDGET_CLASS(cb_controller_view_parent_class)->unrealize(widget);
 }
 
 static void
@@ -1237,6 +1355,10 @@ cb_controller_view_dispose(GObject *object)
   }
 
   g_clear_signal_handler(&self->scale_handler_id, self);
+  g_clear_handle_id(&self->svg_release_source_id, g_source_remove);
+  clear_callouts(self);
+  g_clear_object(&self->callout_layout);
+  g_clear_pointer(&self->callout_font, pango_font_description_free);
   g_clear_object(&self->svg_texture);
   g_clear_object(&self->svg_handle);
   g_clear_pointer(&self->svg_bytes, g_bytes_unref);
@@ -1254,6 +1376,7 @@ cb_controller_view_class_init(CbControllerViewClass *klass)
   widget_class->measure = cb_controller_view_measure;
   widget_class->size_allocate = cb_controller_view_size_allocate;
   widget_class->snapshot = cb_controller_view_snapshot;
+  widget_class->unrealize = cb_controller_view_unrealize;
 
   signals[SIGNAL_INPUT_CLICKED] = g_signal_new(
     "input-clicked",
@@ -1309,9 +1432,10 @@ cb_controller_view_init(CbControllerView *self)
                                          G_CALLBACK(on_style_changed),
                                          self);
 
+  self->callout_font = pango_font_description_from_string("Sans SemiBold 9");
   update_theme_colors(self);
   self->layout = CB_LAYOUT_UNKNOWN;
-  load_layout_bytes(self);
+  self->layout_loaded = false;
 }
 
 GtkWidget *
@@ -1325,7 +1449,7 @@ cb_controller_view_set_layout(CbControllerView *self, CbControllerLayout layout)
 {
   g_return_if_fail(CB_IS_CONTROLLER_VIEW(self));
 
-  if (self->layout == layout && self->svg_handle != NULL)
+  if (self->layout_loaded && self->layout == layout)
     return;
 
   self->layout = layout;
@@ -1356,6 +1480,21 @@ cb_controller_view_refresh_mapping(CbControllerView *self)
                  gtk_widget_get_width(GTK_WIDGET(self)),
                  gtk_widget_get_height(GTK_WIDGET(self)));
   gtk_widget_queue_draw(GTK_WIDGET(self));
+}
+
+void
+cb_controller_view_release_caches(CbControllerView *self)
+{
+  g_return_if_fail(CB_IS_CONTROLLER_VIEW(self));
+
+  g_clear_handle_id(&self->svg_release_source_id, g_source_remove);
+  g_clear_object(&self->svg_texture);
+  g_clear_object(&self->svg_handle);
+  g_clear_object(&self->callout_layout);
+  self->cached_phys_w = 0;
+  self->cached_phys_h = 0;
+  self->callout_pango_serial = 0;
+  self->texture_dirty = true;
 }
 
 void

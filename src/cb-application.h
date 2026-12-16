@@ -57,6 +57,8 @@ bool cb_application_is_background_request_pending(CbApplication *self);
 bool cb_application_is_background_verified(CbApplication *self);
 void cb_application_enter_background(CbApplication *self);
 void cb_application_leave_background(CbApplication *self);
+void cb_application_notify_window_display_state(CbApplication *self, bool active);
+void cb_application_schedule_memory_trim(CbApplication *self);
 
 void cb_application_mark_config_dirty(CbApplication *self);
 bool cb_application_save_config(CbApplication *self, GError **error);

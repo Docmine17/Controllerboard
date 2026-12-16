@@ -4,8 +4,6 @@
 #include <math.h>
 #include <string.h>
 
-#define CB_GAMEPAD_POLL_INTERVAL_MS 8 /* ~125 Hz */
-
 typedef struct {
   SDL_JoystickID id;
   SDL_Gamepad *handle;
@@ -35,6 +33,10 @@ struct _CbGamepadManager {
 
   bool sdl_initialized;
   guint poll_source_id;
+  guint poll_interval_ms;
+
+  CbGamepadTickCallback tick_cb;
+  gpointer tick_user_data;
 
   GPtrArray *devices; /* element-type: CbGamepadDevice* */
   SDL_JoystickID active_id;
@@ -562,6 +564,9 @@ on_poll_tick(gpointer user_data)
   if (!self->sdl_initialized)
     return G_SOURCE_REMOVE;
 
+  GSource *cur_src = g_main_current_source();
+  guint cur_id = (cur_src != NULL) ? g_source_get_id(cur_src) : 0;
+
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     switch (event.type) {
@@ -580,13 +585,21 @@ on_poll_tick(gpointer user_data)
   }
 
   sample_active_gamepad(self);
-  return G_SOURCE_CONTINUE;
+
+  if (self->sdl_initialized && self->tick_cb != NULL)
+    self->tick_cb(self, self->tick_user_data);
+
+  return (self->sdl_initialized && cur_id != 0 && self->poll_source_id == cur_id)
+           ? G_SOURCE_CONTINUE
+           : G_SOURCE_REMOVE;
 }
 
 static void
 cb_gamepad_manager_dispose(GObject *object)
 {
   CbGamepadManager *self = CB_GAMEPAD_MANAGER(object);
+  self->tick_cb = NULL;
+  self->tick_user_data = NULL;
   cb_gamepad_manager_shutdown(self);
   g_clear_pointer(&self->devices, g_ptr_array_unref);
   G_OBJECT_CLASS(cb_gamepad_manager_parent_class)->dispose(object);
@@ -627,6 +640,7 @@ static void
 cb_gamepad_manager_init(CbGamepadManager *self)
 {
   self->devices = g_ptr_array_new_with_free_func(gamepad_device_free);
+  self->poll_interval_ms = CB_GAMEPAD_POLL_IDLE_MS;
 }
 
 CbGamepadManager *
@@ -665,8 +679,42 @@ cb_gamepad_manager_start(CbGamepadManager *self)
     SDL_free(ids);
   }
 
-  self->poll_source_id = g_timeout_add(CB_GAMEPAD_POLL_INTERVAL_MS, on_poll_tick, self);
+  self->poll_source_id = g_timeout_add(self->poll_interval_ms, on_poll_tick, self);
   return true;
+}
+
+void
+cb_gamepad_manager_set_poll_interval_ms(CbGamepadManager *self,
+                                        guint interval_ms)
+{
+  g_return_if_fail(CB_IS_GAMEPAD_MANAGER(self));
+
+  guint clamped = CLAMP(interval_ms, CB_GAMEPAD_POLL_ACTIVE_MS, 1000u);
+  if (self->poll_interval_ms == clamped)
+    return;
+
+  self->poll_interval_ms = clamped;
+  if (self->poll_source_id != 0) {
+    g_clear_handle_id(&self->poll_source_id, g_source_remove);
+    self->poll_source_id = g_timeout_add(self->poll_interval_ms, on_poll_tick, self);
+  }
+}
+
+guint
+cb_gamepad_manager_get_poll_interval_ms(CbGamepadManager *self)
+{
+  g_return_val_if_fail(CB_IS_GAMEPAD_MANAGER(self), CB_GAMEPAD_POLL_IDLE_MS);
+  return self->poll_interval_ms;
+}
+
+void
+cb_gamepad_manager_set_tick_callback(CbGamepadManager *self,
+                                     CbGamepadTickCallback cb,
+                                     gpointer user_data)
+{
+  g_return_if_fail(CB_IS_GAMEPAD_MANAGER(self));
+  self->tick_cb = cb;
+  self->tick_user_data = user_data;
 }
 
 void

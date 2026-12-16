@@ -21,6 +21,7 @@ void cb_controller_view_set_input_state(CbControllerView *self,
 void cb_controller_view_set_latched_state(CbControllerView *self,
                                           const bool latched[CB_INPUT_COUNT]);
 void cb_controller_view_refresh_mapping(CbControllerView *self);
+void cb_controller_view_release_caches(CbControllerView *self);
 bool cb_controller_view_get_grip_slot_rect(CbControllerView *self,
                                            graphene_rect_t *out_rect);
 

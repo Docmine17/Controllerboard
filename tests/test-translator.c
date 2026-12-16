@@ -1151,6 +1151,91 @@ test_haptic_callbacks_press_hold_toggle_and_macro(void)
   g_assert_cmpint(rec.events[1].haptic_pattern, ==, CB_HAPTIC_PATTERN_PRESS);
 }
 
+static void
+test_needs_tick_demand_detection(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  g_assert_false(cb_translator_needs_tick(&tr));
+  g_assert_false(cb_translator_needs_tick(NULL));
+
+  /* Regular held key does NOT need ticking */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_SOUTH, cb_action_key(KEY_SPACE)));
+  CbProcessedInputState st = {0};
+  st.active[CB_INPUT_SOUTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_false(cb_translator_needs_tick(&tr));
+  st.active[CB_INPUT_SOUTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_false(cb_translator_needs_tick(&tr));
+
+  /* Mouse velocity needs ticking until back to zero */
+  st.mouse_vx = 120.0;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_true(cb_translator_needs_tick(&tr));
+  st.mouse_vx = 0.0;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_false(cb_translator_needs_tick(&tr));
+
+  /* Smooth scroll velocity needs ticking AND keeps needing one more tick to emit scroll_stop */
+  st.scroll_vy = 200.0;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_true(cb_translator_needs_tick(&tr));
+  cb_translator_tick(&tr, 0.010, &mapping);
+  g_assert_true(tr.smooth_scroll_active_y);
+  st.scroll_vy = 0.0;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_true(cb_translator_needs_tick(&tr)); /* still needs tick for scroll_stop */
+  cb_translator_tick(&tr, 0.010, &mapping);
+  g_assert_false(cb_translator_needs_tick(&tr));
+
+  /* Single Tap pulse needs ticking until expired */
+  CbAction tap = cb_action_key(KEY_E);
+  tap.mode = CB_ACTION_MODE_SINGLE_TAP;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_EAST, tap));
+  st.active[CB_INPUT_EAST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_true(cb_translator_needs_tick(&tr));
+  cb_translator_tick(&tr, 0.030, &mapping);
+  g_assert_false(cb_translator_needs_tick(&tr));
+  st.active[CB_INPUT_EAST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+
+  /* Long Press hold wait needs ticking */
+  g_assert_true(cb_mapping_config_set_hold_binding(&mapping, CB_INPUT_WEST, cb_action_key(KEY_TAB)));
+  st.active[CB_INPUT_WEST] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_true(cb_translator_needs_tick(&tr));
+  st.active[CB_INPUT_WEST] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  cb_translator_tick(&tr, 0.030, &mapping);
+  g_assert_false(cb_translator_needs_tick(&tr));
+
+  /* Held repeating scroll needs ticking */
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_NORTH, cb_action_scroll(CB_SCROLL_UP)));
+  st.active[CB_INPUT_NORTH] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_true(cb_translator_needs_tick(&tr));
+  st.active[CB_INPUT_NORTH] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_false(cb_translator_needs_tick(&tr));
+
+  /* Running macro needs ticking */
+  CbMacroStep steps[2] = { cb_macro_step_key(CB_MACRO_STEP_KEY_TAP, KEY_A), cb_macro_step_delay(50) };
+  CbAction mac = cb_action_macro(steps, 2);
+  mac.mode = CB_ACTION_MODE_SINGLE_TAP;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_L1, mac));
+  st.active[CB_INPUT_L1] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_true(cb_translator_needs_tick(&tr));
+  cb_translator_release_all(&tr);
+  g_assert_false(cb_translator_needs_tick(&tr));
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -1174,6 +1259,8 @@ main(int argc, char *argv[])
                   test_smooth_scroll_delta_and_stop);
   g_test_add_func("/translator/haptic_callbacks_press_hold_toggle_and_macro",
                   test_haptic_callbacks_press_hold_toggle_and_macro);
+  g_test_add_func("/translator/needs_tick_demand_detection",
+                  test_needs_tick_demand_detection);
 
   return g_test_run();
 }

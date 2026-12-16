@@ -17,11 +17,12 @@
     <p>
       Features include named mapping profiles with JSON import/export, background
       execution via the Background portal, single-instance CLI and per-game
-      launch wrapper support, automatic controller layout detection, a soft
-      monochromatic interactive diagram with live input highlights, whole-stick
-      analog mouse control, Press and Long Press actions, a Macro step editor
-      with live recording, dynamic SDL3 extra buttons, gyroscope-to-mouse aiming,
-      tilt and quick-flick gestures, and PlayStation touchpad modes.
+      launch wrapper support, automatic controller layout detection, photo-faithful
+      monochromatic interactive diagrams with live input highlights, whole-stick
+      analog mouse and precision smooth-scroll control, Press and Long Press
+      actions, configurable haptic feedback, a Macro step editor with live
+      recording, dynamic SDL3 extra buttons, gyroscope-to-mouse aiming, tilt and
+      quick-flick gestures, and PlayStation touchpad modes.
     </p>
   </description>
 
@@ -50,6 +51,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.3.0" date="2026-12-16">
+      <description>
+        <p>Adds whole-stick Precision Scroll mode (smooth vertical and horizontal scrolling via libei and D-Bus), configurable per-action, gyro, and system haptic feedback (SDL3 rumble), photo-faithful Xbox/PlayStation/Nintendo/Generic controller SVGs, rootless gamepad inhibition documentation, and major CPU, wakeup, and memory optimizations for idle, minimized, and background operation.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-15">
       <description>
         <p>Adds named mapping profiles (create, switch, duplicate, rename, delete, import/export JSON), unified Settings dialog, Background Portal support for closing to background, single-instance CLI controls, per-game wrapper mode (`controllerboard run`), and one-click Copy Launch Command per profile.</p>

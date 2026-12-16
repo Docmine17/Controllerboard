@@ -150,7 +150,9 @@ drop_exported_wayland_handle(CbPortalBackend *self)
 #ifdef GDK_WINDOWING_WAYLAND
   if (self->exported_wayland_handle != NULL) {
     GdkToplevel *toplevel = g_weak_ref_get(&self->exported_toplevel_ref);
-    if (toplevel != NULL && GDK_IS_WAYLAND_TOPLEVEL(toplevel)) {
+    if (toplevel != NULL &&
+        GDK_IS_WAYLAND_TOPLEVEL(toplevel) &&
+        !gdk_surface_is_destroyed(GDK_SURFACE(toplevel))) {
       gdk_wayland_toplevel_drop_exported_handle(toplevel,
                                                 self->exported_wayland_handle);
     }
@@ -743,8 +745,11 @@ on_wayland_handle_exported(GdkToplevel *toplevel,
   g_autoptr(CbPortalBackend) self = async_ctx_lock(ctx);
 
   if (self == NULL) {
-    if (handle != NULL && GDK_IS_WAYLAND_TOPLEVEL(toplevel))
+    if (handle != NULL &&
+        GDK_IS_WAYLAND_TOPLEVEL(toplevel) &&
+        !gdk_surface_is_destroyed(GDK_SURFACE(toplevel))) {
       gdk_wayland_toplevel_drop_exported_handle(toplevel, handle);
+    }
     return;
   }
 

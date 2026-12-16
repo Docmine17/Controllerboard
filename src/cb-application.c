@@ -5,7 +5,10 @@
 
 #include <string.h>
 
-#define CB_TRANSLATION_TICK_MS 8 /* ~125 Hz for smooth pointer motion & scroll repeat */
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+#include <malloc.h>
+#endif
+
 #define CB_HAPTIC_PREVIEW_THROTTLE_US 120000 /* 120 ms throttle for Settings/UI previews */
 
 struct _CbApplication {
@@ -33,8 +36,11 @@ struct _CbApplication {
   bool translation_paused;
   bool sensor_preview_active;
 
-  guint tick_source_id;
   int64_t last_tick_us;
+
+  bool last_ui_latched[CB_INPUT_COUNT];
+  bool ui_latched_valid;
+  guint trim_idle_id;
 
   bool portal_was_active;
   int64_t last_haptic_preview_us;
@@ -58,15 +64,30 @@ get_cb_window(CbApplication *self)
   return NULL;
 }
 
-static void
-sync_latched_ui(CbApplication *self)
+static bool
+is_window_display_active(CbApplication *self)
 {
   CbWindow *win = get_cb_window(self);
-  if (win == NULL || !gtk_widget_get_visible(GTK_WIDGET(win)))
+  return win != NULL && cb_window_is_display_active(win);
+}
+
+static void
+sync_latched_ui(CbApplication *self, bool force)
+{
+  CbWindow *win = get_cb_window(self);
+  if (win == NULL || !cb_window_is_display_active(win))
     return;
 
   bool latched[CB_INPUT_COUNT];
   cb_translator_get_latched(&self->translator, latched);
+  if (!force &&
+      self->ui_latched_valid &&
+      memcmp(self->last_ui_latched, latched, sizeof(latched)) == 0) {
+    return;
+  }
+
+  memcpy(self->last_ui_latched, latched, sizeof(latched));
+  self->ui_latched_valid = true;
   cb_window_set_latched_state(win, latched);
 }
 
@@ -109,16 +130,26 @@ sync_sensor_demand(CbApplication *self)
   const CbMappingConfig *m = cb_app_config_get_active_mapping_const(self->config);
   if (m == NULL)
     return;
-  bool tilt_on = cb_tilt_config_is_enabled(&m->tilt);
-  bool want_gyro = (m->gyro.mode != CB_GYRO_MODE_OFF) ||
-                   (tilt_on && m->tilt.style == CB_TILT_STYLE_FLICK) ||
-                   self->sensor_preview_active;
-  bool want_accel = tilt_on ||
-                    self->sensor_preview_active ||
-                    (m->gyro.mode != CB_GYRO_MODE_OFF &&
-                     m->gyro.h_axis == CB_GYRO_AXIS_COMBINED);
-  bool want_touchpad = (m->touchpad.mode != CB_TOUCHPAD_MODE_OFF) ||
-                       self->sensor_preview_active;
+
+  bool win_active = is_window_display_active(self);
+  bool preview = self->sensor_preview_active && win_active;
+  bool translating = is_translation_running(self);
+  bool active_use = translating || preview;
+
+  bool tilt_on = active_use && cb_tilt_config_is_enabled(&m->tilt);
+  bool want_gyro = active_use &&
+                   ((m->gyro.mode != CB_GYRO_MODE_OFF) ||
+                    (tilt_on && m->tilt.style == CB_TILT_STYLE_FLICK) ||
+                    preview);
+  bool want_accel = active_use &&
+                    (tilt_on ||
+                     preview ||
+                     (m->gyro.mode != CB_GYRO_MODE_OFF &&
+                      m->gyro.h_axis == CB_GYRO_AXIS_COMBINED));
+  bool want_touchpad = preview ||
+                       (m->touchpad.mode != CB_TOUCHPAD_MODE_OFF &&
+                        (translating ||
+                         (m->touchpad.mode == CB_TOUCHPAD_MODE_SPLIT_CLICK && win_active)));
 
   cb_gamepad_manager_set_sensor_demand(self->gamepad_manager,
                                        want_gyro,
@@ -126,17 +157,49 @@ sync_sensor_demand(CbApplication *self)
                                        want_touchpad);
 }
 
-static gboolean
-on_translation_tick(gpointer user_data)
+static void
+sync_poll_interval(CbApplication *self)
+{
+  if (self->gamepad_manager == NULL)
+    return;
+
+  bool has_controller = (cb_gamepad_manager_get_count(self->gamepad_manager) > 0);
+  bool win_active = is_window_display_active(self);
+  bool preview = self->sensor_preview_active && win_active;
+
+  guint interval_ms = CB_GAMEPAD_POLL_IDLE_MS;
+  if (has_controller) {
+    if (is_translation_running(self) || preview)
+      interval_ms = CB_GAMEPAD_POLL_ACTIVE_MS;
+    else if (win_active)
+      interval_ms = CB_GAMEPAD_POLL_UI_MS;
+  }
+
+  cb_gamepad_manager_set_poll_interval_ms(self->gamepad_manager, interval_ms);
+}
+
+static void
+on_gamepad_poll_tick(CbGamepadManager *manager G_GNUC_UNUSED, gpointer user_data)
 {
   CbApplication *self = CB_APPLICATION(user_data);
 
-  if (!is_translation_running(self) || self->config == NULL)
-    return G_SOURCE_CONTINUE;
+  if (!is_translation_running(self) || self->config == NULL) {
+    self->last_tick_us = 0;
+    return;
+  }
 
   const CbMappingConfig *mapping = cb_app_config_get_active_mapping_const(self->config);
-  if (mapping == NULL)
-    return G_SOURCE_CONTINUE;
+  if (mapping == NULL) {
+    self->last_tick_us = 0;
+    return;
+  }
+
+  bool has_pulses = cb_input_processor_has_active_pulses(&self->processed_state);
+  bool needs_tick = cb_translator_needs_tick(&self->translator);
+  if (!has_pulses && !needs_tick) {
+    self->last_tick_us = 0;
+    return;
+  }
 
   int64_t now_us = g_get_monotonic_time();
   double dt_sec = (self->last_tick_us > 0)
@@ -144,37 +207,22 @@ on_translation_tick(gpointer user_data)
                     : 0.0;
   self->last_tick_us = now_us;
 
-  if (cb_input_processor_expire_pulses(&self->processed_state, now_us)) {
+  if (has_pulses && cb_input_processor_expire_pulses(&self->processed_state, now_us)) {
     cb_translator_update(&self->translator,
                          mapping,
                          &self->processed_state);
     CbWindow *win = get_cb_window(self);
-    if (win != NULL && gtk_widget_get_visible(GTK_WIDGET(win)))
+    if (win != NULL && cb_window_is_display_active(win))
       cb_window_set_processed_state(win, &self->processed_state);
   }
 
   cb_translator_tick(&self->translator, dt_sec, mapping);
-  sync_latched_ui(self);
-  return G_SOURCE_CONTINUE;
-}
+  sync_latched_ui(self, false);
 
-static void
-start_tick_timer(CbApplication *self)
-{
-  if (self->tick_source_id != 0)
-    return;
-
-  self->last_tick_us = g_get_monotonic_time();
-  self->tick_source_id = g_timeout_add(CB_TRANSLATION_TICK_MS,
-                                       on_translation_tick,
-                                       self);
-}
-
-static void
-stop_tick_timer(CbApplication *self)
-{
-  g_clear_handle_id(&self->tick_source_id, g_source_remove);
-  self->last_tick_us = 0;
+  if (!cb_translator_needs_tick(&self->translator) &&
+      !cb_input_processor_has_active_pulses(&self->processed_state)) {
+    self->last_tick_us = 0;
+  }
 }
 
 static void
@@ -183,13 +231,17 @@ on_gamepad_active_changed(CbGamepadManager *manager, gpointer user_data)
   CbApplication *self = CB_APPLICATION(user_data);
 
   /* Defensively release held virtual inputs on active controller switch or disconnect */
+  self->last_tick_us = 0;
   cb_translator_release_all(&self->translator);
   memset(&self->processed_state, 0, sizeof(self->processed_state));
+  sync_poll_interval(self);
 
   CbWindow *win = get_cb_window(self);
   if (win != NULL) {
-    cb_window_set_processed_state(win, &self->processed_state);
-    sync_latched_ui(self);
+    if (cb_window_is_display_active(win)) {
+      cb_window_set_processed_state(win, &self->processed_state);
+      sync_latched_ui(self, false);
+    }
     cb_window_sync_portal_state(win,
                                 cb_portal_backend_get_state(self->portal_backend),
                                 NULL);
@@ -258,9 +310,9 @@ on_gamepad_state_updated(CbGamepadManager *manager G_GNUC_UNUSED,
   }
 
   CbWindow *win = get_cb_window(self);
-  if (win != NULL && gtk_widget_get_visible(GTK_WIDGET(win))) {
+  if (win != NULL && cb_window_is_display_active(win)) {
     cb_window_set_processed_state(win, &self->processed_state);
-    sync_latched_ui(self);
+    sync_latched_ui(self, false);
   }
 }
 
@@ -275,11 +327,11 @@ on_portal_state_changed(CbPortalBackend *backend G_GNUC_UNUSED,
   bool is_active = (state == CB_PORTAL_STATE_ACTIVE_EIS ||
                     state == CB_PORTAL_STATE_ACTIVE_DBUS);
 
+  self->last_tick_us = 0;
+
   if (is_active) {
     /* Sync resting state without firing presses for already-held buttons */
     cb_translator_sync_without_emitting(&self->translator, &self->processed_state);
-    if (!self->translation_paused)
-      start_tick_timer(self);
     if (!self->portal_was_active &&
         self->config != NULL &&
         self->config->vibration_enabled &&
@@ -289,16 +341,37 @@ on_portal_state_changed(CbPortalBackend *backend G_GNUC_UNUSED,
                                     CB_HAPTIC_PATTERN_PORTAL_ACTIVE);
     }
   } else {
-    stop_tick_timer(self);
     cb_translator_reset_state(&self->translator);
+    if (!(self->sensor_preview_active && is_window_display_active(self))) {
+      self->processed_state.gyro_active = false;
+      self->processed_state.gyro_toggled = false;
+      self->processed_state.tilt_active = false;
+      self->processed_state.tilt_toggled = false;
+      self->processed_state.tilt_dynamic_neutral_valid = false;
+      self->processed_state.flick_active_dir = CB_INPUT_COUNT;
+      self->processed_state.flick_pulse_until_us = 0;
+      self->processed_state.flick_cooldown_until_us = 0;
+    }
   }
   self->portal_was_active = is_active;
 
+  sync_sensor_demand(self);
+  sync_poll_interval(self);
   update_background_status(self);
 
   CbWindow *win = get_cb_window(self);
+  if (state != CB_PORTAL_STATE_CONNECTING &&
+      self->background_held &&
+      !cb_application_is_background_request_pending(self) &&
+      win != NULL &&
+      !gtk_widget_get_visible(GTK_WIDGET(win))) {
+    gtk_window_destroy(GTK_WINDOW(win));
+    cb_application_schedule_memory_trim(self);
+    win = NULL;
+  }
+
   if (win != NULL) {
-    sync_latched_ui(self);
+    sync_latched_ui(self, false);
     cb_window_sync_portal_state(win, state, message);
   }
 }
@@ -324,8 +397,9 @@ static void
 on_portal_devices_paused(CbPortalBackend *backend G_GNUC_UNUSED, gpointer user_data)
 {
   CbApplication *self = CB_APPLICATION(user_data);
+  self->last_tick_us = 0;
   cb_translator_reset_state(&self->translator);
-  sync_latched_ui(self);
+  sync_latched_ui(self, false);
 }
 
 static void
@@ -426,7 +500,11 @@ cb_application_startup(GApplication *app)
                                                "state-updated",
                                                G_CALLBACK(on_gamepad_state_updated),
                                                self);
+  cb_gamepad_manager_set_tick_callback(self->gamepad_manager,
+                                       on_gamepad_poll_tick,
+                                       self);
   sync_sensor_demand(self);
+  sync_poll_interval(self);
   cb_gamepad_manager_start(self->gamepad_manager);
   update_background_status(self);
 }
@@ -454,7 +532,7 @@ cb_application_activate(GApplication *app)
 
   if (was_hidden) {
     cb_window_set_processed_state(win, &self->processed_state);
-    sync_latched_ui(self);
+    sync_latched_ui(self, true);
     if (self->portal_backend != NULL) {
       cb_window_sync_portal_state(win,
                                   cb_portal_backend_get_state(self->portal_backend),
@@ -468,16 +546,17 @@ cb_application_shutdown(GApplication *app)
 {
   CbApplication *self = CB_APPLICATION(app);
 
-  /* 0. Cancel and clear background portal (do NOT call g_application_release
-   * during shutdown; simply clear our tracking flag). */
+  /* 0. Cancel pending memory trim and background portal (do NOT call
+   * g_application_release during shutdown; simply clear our tracking flag). */
+  g_clear_handle_id(&self->trim_idle_id, g_source_remove);
   self->background_held = false;
   if (self->bg_portal != NULL) {
     cb_background_portal_cancel(self->bg_portal);
     g_clear_object(&self->bg_portal);
   }
 
-  /* 1. Stop tick timer */
-  stop_tick_timer(self);
+  /* 1. Reset translation tick clock */
+  self->last_tick_us = 0;
 
   /* 2. Release every held virtual key/button while portal session is still open */
   cb_translator_release_all(&self->translator);
@@ -493,6 +572,7 @@ cb_application_shutdown(GApplication *app)
 
   /* 4. Stop SDL3 gamepad manager */
   if (self->gamepad_manager != NULL) {
+    cb_gamepad_manager_set_tick_callback(self->gamepad_manager, NULL, NULL);
     g_clear_signal_handler(&self->gp_active_changed_id, self->gamepad_manager);
     g_clear_signal_handler(&self->gp_state_updated_id, self->gamepad_manager);
     cb_gamepad_manager_shutdown(self->gamepad_manager);
@@ -515,7 +595,8 @@ cb_application_finalize(GObject *object)
 {
   CbApplication *self = CB_APPLICATION(object);
 
-  stop_tick_timer(self);
+  g_clear_handle_id(&self->trim_idle_id, g_source_remove);
+  self->last_tick_us = 0;
   g_clear_object(&self->bg_portal);
   g_clear_object(&self->portal_backend);
   g_clear_object(&self->gamepad_manager);
@@ -858,9 +939,9 @@ cb_application_set_translation_enabled(CbApplication *self,
     const char *token = (self->config != NULL) ? self->config->portal_restore_token : NULL;
     cb_portal_backend_start(self->portal_backend, parent_window, token);
   } else {
-    stop_tick_timer(self);
+    self->last_tick_us = 0;
     cb_translator_release_all(&self->translator);
-    sync_latched_ui(self);
+    sync_latched_ui(self, false);
     cb_portal_backend_stop(self->portal_backend);
   }
 }
@@ -873,15 +954,17 @@ cb_application_set_translation_paused(CbApplication *self, bool paused)
     return;
 
   self->translation_paused = paused;
+  self->last_tick_us = 0;
   if (paused) {
-    stop_tick_timer(self);
     cb_translator_release_all(&self->translator);
-    sync_latched_ui(self);
+    sync_latched_ui(self, false);
   } else if (self->portal_backend != NULL &&
              cb_portal_backend_is_active(self->portal_backend)) {
     cb_translator_sync_without_emitting(&self->translator, &self->processed_state);
-    start_tick_timer(self);
   }
+
+  sync_sensor_demand(self);
+  sync_poll_interval(self);
 }
 
 void
@@ -893,14 +976,16 @@ cb_application_set_sensor_preview_active(CbApplication *self, bool active)
 
   self->sensor_preview_active = active;
   sync_sensor_demand(self);
+  sync_poll_interval(self);
 }
 
 void
 cb_application_release_all_inputs(CbApplication *self)
 {
   g_return_if_fail(CB_IS_APPLICATION(self));
+  self->last_tick_us = 0;
   cb_translator_release_all(&self->translator);
-  sync_latched_ui(self);
+  sync_latched_ui(self, false);
 }
 
 void
@@ -1043,9 +1128,9 @@ reprocess_after_profile_switch(CbApplication *self)
     cb_translator_sync_without_emitting(&self->translator, &self->processed_state);
 
   CbWindow *win = get_cb_window(self);
-  if (win != NULL) {
+  if (win != NULL && cb_window_is_display_active(win)) {
     cb_window_set_processed_state(win, &self->processed_state);
-    sync_latched_ui(self);
+    sync_latched_ui(self, false);
   }
 }
 
@@ -1112,9 +1197,9 @@ cb_application_notify_mapping_changed(CbApplication *self)
   }
 
   CbWindow *win = get_cb_window(self);
-  if (win != NULL) {
+  if (win != NULL && cb_window_is_display_active(win)) {
     cb_window_set_processed_state(win, &self->processed_state);
-    sync_latched_ui(self);
+    sync_latched_ui(self, false);
   }
 }
 
@@ -1402,6 +1487,50 @@ cb_application_leave_background(CbApplication *self)
   if (self->background_held) {
     self->background_held = false;
     g_application_release(G_APPLICATION(self));
+  }
+}
+
+static gboolean
+on_memory_trim_idle(gpointer user_data)
+{
+  CbApplication *self = CB_APPLICATION(user_data);
+  self->trim_idle_id = 0;
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+  malloc_trim(0);
+#endif
+  return G_SOURCE_REMOVE;
+}
+
+void
+cb_application_schedule_memory_trim(CbApplication *self)
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+  if (self->trim_idle_id != 0)
+    return;
+  self->trim_idle_id = g_idle_add_full(G_PRIORITY_LOW,
+                                       on_memory_trim_idle,
+                                       self,
+                                       NULL);
+}
+
+void
+cb_application_notify_window_display_state(CbApplication *self, bool active)
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+
+  sync_sensor_demand(self);
+  sync_poll_interval(self);
+
+  if (!active) {
+    self->ui_latched_valid = false;
+    cb_application_schedule_memory_trim(self);
+    return;
+  }
+
+  CbWindow *win = get_cb_window(self);
+  if (win != NULL) {
+    cb_window_set_processed_state(win, &self->processed_state);
+    sync_latched_ui(self, true);
   }
 }
 
