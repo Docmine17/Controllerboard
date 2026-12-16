@@ -62,9 +62,9 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 - [x] Implement PS4/PS5 Touchpad modes (`SDL_GetNumGamepadTouchpads`): Off (System Default to avoid duplicating KDE/libinput cursor), Trackpad Mouse, and Left/Right Split Touchpad Click
 
 ## Phase 11 (1.1.0) — Verification, Polish & Release 1.1.0
-- [ ] End-to-end live verification on Arch Linux / KDE Wayland (DualShock 4 gyro/accel/touchpad + Xbox/Generic controllers, Long Press, Combos, Macros, Recorder)
-- [ ] Run ASAN/LSAN/UBSAN memory and undefined-behavior checks across all test suites
-- [ ] Bump version to `1.1.0`, update `metainfo.xml.in` and `README.md`, build Flatpak bundle, push tag `v1.1.0`, publish Gitea/GitHub releases, and close Issue #3
+- [x] End-to-end live verification on Arch Linux / KDE Wayland (DualShock 4 gyro/accel/touchpad + Xbox/Generic controllers, Long Press, Combos, Macros, Recorder)
+- [x] Run ASAN/LSAN/UBSAN memory and undefined-behavior checks across all test suites
+- [x] Bump version to `1.1.0`, update `metainfo.xml.in` and `README.md`, build Flatpak bundle, push tag `v1.1.0`, publish Gitea/GitHub releases, and close Issue #3
 
 ## Deferred Backlog
 - [ ] Multiple named mapping profiles (create, switch, duplicate, delete)

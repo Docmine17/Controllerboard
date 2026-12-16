@@ -17,7 +17,9 @@
     <p>
       Features include automatic controller layout detection, a soft monochromatic
       interactive diagram with live input highlights, whole-stick analog mouse
-      control, and per-button Default, Single Tap, and Toggle behavior modes.
+      control, Press and Long Press actions, a Macro step editor with live
+      recording, dynamic SDL3 extra buttons, gyroscope-to-mouse aiming, tilt
+      and quick-flick gestures, and PlayStation touchpad modes.
     </p>
   </description>
 
@@ -46,6 +48,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.1.0" date="2026-12-15">
+      <description>
+        <p>Major feature release adding Long Press secondary actions, a pure libadwaita Macro editor with live recording, per-row reset buttons, dynamic SDL3 extra buttons, Gyroscope-to-Mouse aiming, Accelerometer Tilt and Quick Flick gestures, and PlayStation Touchpad modes.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-08">
       <description>
         <p>First stable release with SDL3 gamepad support, Xbox/PlayStation/Nintendo/Generic interactive diagrams, RemoteDesktop portal with libei injection, whole-stick analog mouse control, and Default/Single Tap/Toggle action modes.</p>

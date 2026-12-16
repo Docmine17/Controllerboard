@@ -12,10 +12,11 @@
 
 ## Features
 
-- **Automatic layout detection (SDL3):** Interactive SVG diagrams for **Xbox**, **PlayStation**, **Nintendo**, and **Generic** controllers.
+- **Automatic layout detection (SDL3):** Interactive SVG diagrams for **Xbox**, **PlayStation**, **Nintendo**, and **Generic** controllers, plus dynamic **Extra Buttons** when exposed by the hardware.
 - **Live visual feedback:** Real-time pressed button highlights, latched toggle indicators, and analog stick deflection synced with Adwaita light, dark, high-contrast, and accent colors.
 - **Flexible analog sticks:** Bind each stick as whole-stick analog **Mouse** movement (with deadzone, speed, and response curve) or **Directional** digital actions.
-- **Per-button action modes:** Choose between **Default** (hold / delayed scroll repeat), **Single Tap**, and **Toggle** per binding.
+- **Press, Long Press & Macros:** Assign both Press and Long Press actions per input (with global and per-input hold delay), choose **Default**, **Single Tap**, or **Toggle** behavior, or build multi-key **Macros** with step editing and live recording.
+- **Motion sensors & Touchpad:** Configure **Gyroscope-to-Mouse** (Off, Always On, Hold, Long Press, Toggle; Player Space / Yaw / Roll), **Tilt & Quick Flick** 4-way gestures with auto-recenter, and PlayStation **Touchpad** modes (**Off**, **Trackpad Mouse**, **Split Click**).
 - **Safe local persistence:** Automatically saves mappings and portal restore tokens to `~/.config/controllerboard/config.json`.
 
 ## Installation
@@ -23,7 +24,7 @@
 Download the latest `.flatpak` bundle from the [Releases](https://github.com/Docmine17/Controllerboard/releases) page and install it:
 
 ```bash
-flatpak install --user Controllerboard-1.0.0-x86_64.flatpak
+flatpak install --user Controllerboard-1.1.0-x86_64.flatpak
 ```
 
 *(Requires the `org.gnome.Platform//51` runtime from Flathub.)*
