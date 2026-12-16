@@ -877,6 +877,62 @@ test_stick_mode_switch_cancels_hold_and_latch(void)
   g_assert_cmpuint(rec.count, ==, 2);
 }
 
+static void
+test_touchpad_delta_and_sensor_disable_cleanup(void)
+{
+  MockRecorder rec = {0};
+  CbTranslator tr;
+  cb_translator_init(&tr, &MOCK_SINK, &rec);
+
+  CbMappingConfig mapping;
+  cb_mapping_config_reset(&mapping);
+  mapping.tilt.activation = CB_TILT_ACTIVATION_ALWAYS;
+  mapping.touchpad.mode = CB_TOUCHPAD_MODE_SPLIT_CLICK;
+
+  CbAction toggle_q = cb_action_key(KEY_Q);
+  toggle_q.mode = CB_ACTION_MODE_TOGGLE;
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_TILT_LEFT, toggle_q));
+  g_assert_true(cb_mapping_config_set_binding(&mapping, CB_INPUT_TOUCHPAD_RIGHT, cb_action_mouse_button(BTN_RIGHT)));
+
+  /* sync_without_emitting must NOT emit pointer_dx/dy */
+  CbProcessedInputState st = {0};
+  st.pointer_dx = 42.0;
+  st.pointer_dy = -18.0;
+  cb_translator_sync_without_emitting(&tr, &st);
+  g_assert_cmpuint(rec.count, ==, 0);
+
+  /* cb_translator_update emits pointer_dx/dy once; ticks do NOT repeat it */
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 1);
+  g_assert_cmpint(rec.events[0].kind, ==, MOCK_EV_MOTION);
+  g_assert_cmpfloat_with_epsilon(rec.events[0].dx, 42.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(rec.events[0].dy, -18.0, 1e-6);
+
+  cb_translator_tick(&tr, 0.016, &mapping);
+  g_assert_cmpuint(rec.count, ==, 1);
+
+  /* Latch Tilt Left and hold Touchpad Right Click */
+  memset(&st, 0, sizeof(st));
+  st.active[CB_INPUT_TILT_LEFT] = true;
+  st.active[CB_INPUT_TOUCHPAD_RIGHT] = true;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 3); /* KEY_Q down + BTN_RIGHT down */
+
+  /* Disable Tilt and switch Touchpad back to Off -> both outputs release cleanly */
+  mapping.tilt.activation = CB_TILT_ACTIVATION_OFF;
+  mapping.touchpad.mode = CB_TOUCHPAD_MODE_OFF;
+  st.active[CB_INPUT_TILT_LEFT] = false;
+  st.active[CB_INPUT_TOUCHPAD_RIGHT] = false;
+  cb_translator_update(&tr, &mapping, &st);
+  g_assert_cmpuint(rec.count, ==, 5);
+  g_assert_false(rec.events[3].pressed);
+  g_assert_false(rec.events[4].pressed);
+
+  bool latched[CB_INPUT_COUNT] = {0};
+  cb_translator_get_latched(&tr, latched);
+  g_assert_false(latched[CB_INPUT_TILT_LEFT]);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -894,6 +950,8 @@ main(int argc, char *argv[])
   g_test_add_func("/translator/combo_lifo_and_refcounting", test_combo_lifo_and_refcounting);
   g_test_add_func("/translator/macro_runner_and_safety", test_macro_runner_and_safety);
   g_test_add_func("/translator/stick_mode_switch_cancels_hold_and_latch", test_stick_mode_switch_cancels_hold_and_latch);
+  g_test_add_func("/translator/touchpad_delta_and_sensor_disable_cleanup",
+                  test_touchpad_delta_and_sensor_disable_cleanup);
 
   return g_test_run();
 }

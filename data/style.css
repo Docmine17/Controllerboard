@@ -27,14 +27,9 @@
 }
 
 .stick-mode-pill {
-  padding: 4px 12px;
+  padding: 4px 14px;
   min-height: 28px;
   border-radius: 999px;
   font-size: 0.85em;
   font-weight: 600;
-}
-
-.stick-mode-pill.mouse-active {
-  background-color: alpha(@accent_bg_color, 0.18);
-  color: @accent_color;
 }

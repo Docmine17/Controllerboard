@@ -327,6 +327,15 @@ test_input_display_names(void)
   g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_NINTENDO, CB_INPUT_L2), ==, "ZL");
   g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_PLAYSTATION, CB_INPUT_L2), ==, "L2");
   g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_XBOX, CB_INPUT_L2), ==, "LT");
+
+  /* Extra buttons & sensors names */
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_XBOX, CB_INPUT_MISC1), ==, "Share");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_PLAYSTATION, CB_INPUT_MISC1), ==, "Mute");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_NINTENDO, CB_INPUT_MISC1), ==, "Capture");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_UNKNOWN, CB_INPUT_MISC1), ==, "Misc 1");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_PLAYSTATION, CB_INPUT_TOUCHPAD), ==, "Touchpad Click");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_PLAYSTATION, CB_INPUT_TOUCHPAD_LEFT), ==, "Touchpad Left Click");
+  g_assert_cmpstr(cb_input_id_get_display_name(CB_LAYOUT_PLAYSTATION, CB_INPUT_TILT_LEFT), ==, "Tilt Left");
 }
 
 static void
@@ -544,6 +553,146 @@ test_phase8_json_roundtrip_and_migration(void)
   g_rmdir(tmp_dir);
 }
 
+static void
+test_phase10_sensor_configs_and_json(void)
+{
+  g_autoptr(CbAppConfig) orig = cb_app_config_new();
+
+  /* Safe defaults */
+  g_assert_cmpint(orig->mapping.gyro.mode, ==, CB_GYRO_MODE_OFF);
+  g_assert_cmpint(orig->mapping.gyro.activation_input, ==, CB_INPUT_L2);
+  g_assert_cmpint(orig->mapping.gyro.h_axis, ==, CB_GYRO_AXIS_COMBINED);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.gyro.sensitivity, CB_GYRO_SENSITIVITY_DEFAULT, 1e-6);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.gyro.deadzone_dps, CB_GYRO_DEADZONE_DEFAULT, 1e-6);
+  g_assert_false(cb_tilt_config_is_enabled(&orig->mapping.tilt));
+  g_assert_cmpint(orig->mapping.tilt.activation, ==, CB_TILT_ACTIVATION_OFF);
+  g_assert_cmpint(orig->mapping.tilt.style, ==, CB_TILT_STYLE_CONTINUOUS);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.threshold_deg, CB_TILT_THRESHOLD_DEFAULT, 1e-6);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.flick_speed_dps, CB_TILT_FLICK_SPEED_DEFAULT, 1e-6);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.neutral[1], 1.0, 1e-6);
+  g_assert_cmpint(orig->mapping.touchpad.mode, ==, CB_TOUCHPAD_MODE_OFF);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.touchpad.sensitivity, CB_TOUCHPAD_SENSITIVITY_DEFAULT, 1e-6);
+
+  /* Input active state gating */
+  g_assert_false(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TILT_LEFT));
+  g_assert_true(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TOUCHPAD));
+  g_assert_false(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TOUCHPAD_LEFT));
+  g_assert_false(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TOUCHPAD_RIGHT));
+
+  orig->mapping.tilt.activation = CB_TILT_ACTIVATION_LONG_PRESS;
+  orig->mapping.tilt.activation_input = CB_INPUT_R1;
+  orig->mapping.tilt.hold_delay_override_ms = 275.0;
+  orig->mapping.tilt.style = CB_TILT_STYLE_FLICK;
+  orig->mapping.tilt.flick_speed_dps = 220.0;
+  orig->mapping.touchpad.mode = CB_TOUCHPAD_MODE_SPLIT_CLICK;
+  g_assert_true(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TILT_LEFT));
+  g_assert_false(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TOUCHPAD));
+  g_assert_true(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TOUCHPAD_LEFT));
+  g_assert_true(cb_mapping_config_is_input_active(&orig->mapping, CB_INPUT_TOUCHPAD_RIGHT));
+
+  /* Normalization & invalid activation rejection */
+  orig->mapping.gyro.activation_input = CB_INPUT_TILT_LEFT;
+  orig->mapping.gyro.sensitivity = 999.0;
+  orig->mapping.gyro.deadzone_dps = -5.0;
+  cb_gyro_config_normalize(&orig->mapping.gyro);
+  g_assert_cmpint(orig->mapping.gyro.activation_input, ==, CB_INPUT_L2);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.gyro.sensitivity, CB_GYRO_SENSITIVITY_MAX, 1e-6);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.gyro.deadzone_dps, CB_GYRO_DEADZONE_MIN, 1e-6);
+
+  /* Invalid neutral vector falls back to flat {0, 1, 0} */
+  const double zero_vec[3] = { 0.0, 0.0, 0.0 };
+  cb_tilt_config_set_neutral(&orig->mapping.tilt, zero_vec);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.neutral[0], 0.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.neutral[1], 1.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.neutral[2], 0.0, 1e-6);
+
+  /* Valid non-unit neutral vector gets normalized */
+  const double tilted_vec[3] = { 0.0, 7.0, -7.0 };
+  cb_tilt_config_set_neutral(&orig->mapping.tilt, tilted_vec);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.neutral[1], M_SQRT1_2, 1e-5);
+  g_assert_cmpfloat_with_epsilon(orig->mapping.tilt.neutral[2], -M_SQRT1_2, 1e-5);
+
+  /* Configure all Phase 10 fields and test JSON round-trip */
+  orig->mapping.gyro.mode = CB_GYRO_MODE_LONG_PRESS;
+  orig->mapping.gyro.activation_input = CB_INPUT_TOUCHPAD;
+  orig->mapping.gyro.hold_delay_override_ms = 225.0;
+  orig->mapping.gyro.h_axis = CB_GYRO_AXIS_YAW;
+  orig->mapping.gyro.sensitivity = 8.5;
+  orig->mapping.gyro.deadzone_dps = 3.5;
+  orig->mapping.gyro.invert_x = true;
+  orig->mapping.gyro.invert_y = true;
+  orig->mapping.tilt.threshold_deg = 32.0;
+  orig->mapping.touchpad.mode = CB_TOUCHPAD_MODE_MOUSE;
+  orig->mapping.touchpad.sensitivity = 1800.0;
+  orig->mapping.touchpad.invert_x = true;
+  g_assert_true(cb_mapping_config_set_binding(&orig->mapping, CB_INPUT_MISC1, cb_action_key(KEY_M)));
+  g_assert_true(cb_mapping_config_set_binding(&orig->mapping, CB_INPUT_TILT_LEFT, cb_action_key(KEY_Q)));
+  g_assert_true(cb_mapping_config_set_binding(&orig->mapping, CB_INPUT_TOUCHPAD_RIGHT, cb_action_mouse_button(BTN_RIGHT)));
+
+  g_autofree char *tmp_dir = g_dir_make_tmp("controllerboard-p10-XXXXXX", NULL);
+  g_assert_nonnull(tmp_dir);
+  g_autofree char *path = g_build_filename(tmp_dir, "config.json", NULL);
+
+  g_autoptr(GError) error = NULL;
+  g_assert_true(cb_app_config_save_to_file(orig, path, &error));
+  g_assert_no_error(error);
+
+  g_autoptr(CbAppConfig) loaded = cb_app_config_new();
+  g_assert_true(cb_app_config_load_from_file(loaded, path, &error));
+  g_assert_no_error(error);
+
+  g_assert_cmpint(loaded->mapping.gyro.mode, ==, CB_GYRO_MODE_LONG_PRESS);
+  g_assert_cmpint(loaded->mapping.gyro.activation_input, ==, CB_INPUT_TOUCHPAD);
+  g_assert_cmpfloat_with_epsilon(
+    cb_mapping_config_get_effective_gyro_hold_delay_ms(&loaded->mapping), 225.0, 1e-6);
+  g_assert_cmpint(loaded->mapping.gyro.h_axis, ==, CB_GYRO_AXIS_YAW);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.gyro.sensitivity, 8.5, 1e-6);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.gyro.deadzone_dps, 3.5, 1e-6);
+  g_assert_true(loaded->mapping.gyro.invert_x);
+  g_assert_true(loaded->mapping.gyro.invert_y);
+
+  g_assert_true(cb_tilt_config_is_enabled(&loaded->mapping.tilt));
+  g_assert_cmpint(loaded->mapping.tilt.activation, ==, CB_TILT_ACTIVATION_LONG_PRESS);
+  g_assert_cmpint(loaded->mapping.tilt.activation_input, ==, CB_INPUT_R1);
+  g_assert_cmpfloat_with_epsilon(
+    cb_mapping_config_get_effective_tilt_hold_delay_ms(&loaded->mapping), 275.0, 1e-6);
+  g_assert_cmpint(loaded->mapping.tilt.style, ==, CB_TILT_STYLE_FLICK);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.tilt.threshold_deg, 32.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.tilt.flick_speed_dps, 220.0, 1e-6);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.tilt.neutral[1], M_SQRT1_2, 1e-5);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.tilt.neutral[2], -M_SQRT1_2, 1e-5);
+
+  g_assert_cmpint(loaded->mapping.touchpad.mode, ==, CB_TOUCHPAD_MODE_MOUSE);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.touchpad.sensitivity, 1800.0, 1e-6);
+  g_assert_true(loaded->mapping.touchpad.invert_x);
+  g_assert_false(loaded->mapping.touchpad.invert_y);
+
+  g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_MISC1].data.keycode, ==, KEY_M);
+  g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_TILT_LEFT].data.keycode, ==, KEY_Q);
+  g_assert_cmpuint(loaded->mapping.bindings[CB_INPUT_TOUCHPAD_RIGHT].data.mouse_button, ==, BTN_RIGHT);
+
+  /* Legacy boolean "enabled": true + integer literals inside tilt.neutral array parse cleanly */
+  g_autofree char *int_path = g_build_filename(tmp_dir, "int_neutral.json", NULL);
+  const char *int_json =
+    "{"
+    "  \"version\": 1,"
+    "  \"mapping\": {"
+    "    \"tilt\": {\"enabled\": true, \"threshold_deg\": 20, \"neutral\": [0, 1, 0]}"
+    "  }"
+    "}";
+  g_assert_true(g_file_set_contents(int_path, int_json, -1, NULL));
+  g_assert_true(cb_app_config_load_from_file(loaded, int_path, &error));
+  g_assert_no_error(error);
+  g_assert_cmpint(loaded->mapping.tilt.activation, ==, CB_TILT_ACTIVATION_ALWAYS);
+  g_assert_cmpfloat_with_epsilon(loaded->mapping.tilt.neutral[1], 1.0, 1e-6);
+  g_assert_cmpint(loaded->mapping.gyro.mode, ==, CB_GYRO_MODE_OFF);
+  g_assert_cmpint(loaded->mapping.touchpad.mode, ==, CB_TOUCHPAD_MODE_OFF);
+
+  g_unlink(path);
+  g_unlink(int_path);
+  g_rmdir(tmp_dir);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -558,6 +707,8 @@ main(int argc, char *argv[])
                   test_combos_macros_and_hold_bindings);
   g_test_add_func("/mapping/phase8_json_roundtrip_and_migration",
                   test_phase8_json_roundtrip_and_migration);
+  g_test_add_func("/mapping/phase10_sensor_configs_and_json",
+                  test_phase10_sensor_configs_and_json);
 
   return g_test_run();
 }

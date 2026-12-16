@@ -3,6 +3,8 @@
 #include "cb-binding-dialog.h"
 #include "cb-config.h"
 #include "cb-controller-view.h"
+#include "cb-extra-buttons-dialog.h"
+#include "cb-sensors-dialog.h"
 #include "cb-stick-dialog.h"
 #include "cb-ui-helpers.h"
 
@@ -14,7 +16,9 @@ struct _CbWindow {
 
   CbAppConfig *config;               /* non-owning, owned by CbApplication */
   CbGamepadManager *gamepad_manager; /* strong ref, disconnected in dispose */
+  uint32_t active_controller_id;
   CbControllerLayout active_layout;
+  CbGamepadCapabilities active_caps;
 
   gulong controllers_changed_id;
   gulong active_changed_id;
@@ -27,10 +31,16 @@ struct _CbWindow {
   bool updating_dropdown;
   bool syncing_switch;
 
-  /* Active modal dialog tracking (prevents stacking & closes on disconnect) */
+  /* Active modal dialog tracking (prevents stacking & closes on disconnect/switch) */
   AdwDialog *active_dialog;
+  AdwDialog *nested_binding_dialog;
   bool active_dialog_requires_controller;
   bool active_dialog_pauses_translation;
+  bool active_dialog_uses_sensor_preview;
+
+  /* Cached live input state for dialogs */
+  CbProcessedInputState last_processed_state;
+  bool last_latched_state[CB_INPUT_COUNT];
 
   /* Template children */
   GtkDropDown *controller_dropdown;
@@ -41,10 +51,12 @@ struct _CbWindow {
   GtkStack *main_stack;
   GtkBox *canvas_container;
 
-  /* Interactive SVG controller view + compact bottom stick-mode bar */
+  /* Interactive SVG controller view + compact bottom action pills */
   CbControllerView *controller_view;
   GtkButton *lstick_mode_btn;
   GtkButton *rstick_mode_btn;
+  GtkButton *extra_buttons_btn;
+  GtkButton *sensors_btn;
 };
 
 G_DEFINE_FINAL_TYPE(CbWindow, cb_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -86,6 +98,15 @@ mark_config_dirty(CbWindow *self)
     cb_application_mark_config_dirty(app);
 }
 
+static bool
+input_has_any_binding(const CbMappingConfig *mapping, CbInputId id)
+{
+  const CbAction *p = cb_mapping_config_get_binding(mapping, id);
+  const CbAction *h = cb_mapping_config_get_hold_binding(mapping, id);
+  return (p != NULL && p->type != CB_ACTION_NONE) ||
+         (h != NULL && h->type != CB_ACTION_NONE);
+}
+
 static void
 update_stick_bar(CbWindow *self)
 {
@@ -94,8 +115,9 @@ update_stick_bar(CbWindow *self)
       self->rstick_mode_btn == NULL)
     return;
 
-  bool l_mouse = (self->config->mapping.sticks[CB_STICK_LEFT].mode == CB_STICK_MODE_MOUSE);
-  bool r_mouse = (self->config->mapping.sticks[CB_STICK_RIGHT].mode == CB_STICK_MODE_MOUSE);
+  const CbMappingConfig *m = &self->config->mapping;
+  bool l_mouse = (m->sticks[CB_STICK_LEFT].mode == CB_STICK_MODE_MOUSE);
+  bool r_mouse = (m->sticks[CB_STICK_RIGHT].mode == CB_STICK_MODE_MOUSE);
 
   gtk_button_set_label(self->lstick_mode_btn,
                        l_mouse ? "Left Stick: Mouse" : "Left Stick: Directional");
@@ -103,14 +125,99 @@ update_stick_bar(CbWindow *self)
                        r_mouse ? "Right Stick: Mouse" : "Right Stick: Directional");
 
   if (l_mouse)
-    gtk_widget_add_css_class(GTK_WIDGET(self->lstick_mode_btn), "mouse-active");
+    gtk_widget_add_css_class(GTK_WIDGET(self->lstick_mode_btn), "suggested-action");
   else
-    gtk_widget_remove_css_class(GTK_WIDGET(self->lstick_mode_btn), "mouse-active");
+    gtk_widget_remove_css_class(GTK_WIDGET(self->lstick_mode_btn), "suggested-action");
 
   if (r_mouse)
-    gtk_widget_add_css_class(GTK_WIDGET(self->rstick_mode_btn), "mouse-active");
+    gtk_widget_add_css_class(GTK_WIDGET(self->rstick_mode_btn), "suggested-action");
   else
-    gtk_widget_remove_css_class(GTK_WIDGET(self->rstick_mode_btn), "mouse-active");
+    gtk_widget_remove_css_class(GTK_WIDGET(self->rstick_mode_btn), "suggested-action");
+
+  /* Dynamic Extra Buttons pill (visible only when controller exposes SDL3 extra buttons) */
+  if (self->extra_buttons_btn != NULL) {
+    bool has_extras = cb_gamepad_capabilities_has_extra_buttons(&self->active_caps);
+    gtk_widget_set_visible(GTK_WIDGET(self->extra_buttons_btn), has_extras);
+
+    if (has_extras) {
+      int bound_count = 0;
+      bool split_tp = (m->touchpad.mode == CB_TOUCHPAD_MODE_SPLIT_CLICK);
+      for (int id = CB_INPUT_EXTRA_FIRST; id <= CB_INPUT_EXTRA_LAST; id++) {
+        if (!cb_gamepad_capabilities_has_button(&self->active_caps, (CbInputId)id))
+          continue;
+        if (id == CB_INPUT_TOUCHPAD && split_tp) {
+          if (input_has_any_binding(m, CB_INPUT_TOUCHPAD_LEFT)) bound_count++;
+          if (input_has_any_binding(m, CB_INPUT_TOUCHPAD_RIGHT)) bound_count++;
+        } else if (input_has_any_binding(m, (CbInputId)id)) {
+          bound_count++;
+        }
+      }
+
+      if (bound_count > 0) {
+        g_autofree char *lbl = g_strdup_printf("Extra Buttons (%d)", bound_count);
+        gtk_button_set_label(self->extra_buttons_btn, lbl);
+      } else {
+        gtk_button_set_label(self->extra_buttons_btn, "Extra Buttons");
+      }
+    }
+  }
+
+  /* Dynamic Sensors & Touchpad pill (visible only when controller has gyro/accel/touchpad) */
+  if (self->sensors_btn != NULL) {
+    bool has_any = cb_gamepad_capabilities_has_sensors_or_touchpad(&self->active_caps);
+    gtk_widget_set_visible(GTK_WIDGET(self->sensors_btn), has_any);
+
+    if (has_any) {
+      bool has_motion = self->active_caps.has_gyro || self->active_caps.has_accel;
+      bool has_tp = self->active_caps.touchpad_count > 0;
+
+      const char *lbl = "Sensors & Touchpad";
+      if (has_motion && !has_tp)
+        lbl = "Motion Sensors";
+      else if (!has_motion && has_tp)
+        lbl = "Touchpad";
+      gtk_button_set_label(self->sensors_btn, lbl);
+
+      bool active = (self->active_caps.has_gyro && m->gyro.mode != CB_GYRO_MODE_OFF) ||
+                    (self->active_caps.has_accel && cb_tilt_config_is_enabled(&m->tilt)) ||
+                    (has_tp && m->touchpad.mode != CB_TOUCHPAD_MODE_OFF);
+      if (active)
+        gtk_widget_add_css_class(GTK_WIDGET(self->sensors_btn), "suggested-action");
+      else
+        gtk_widget_remove_css_class(GTK_WIDGET(self->sensors_btn), "suggested-action");
+    }
+  }
+}
+
+static void
+sync_translation_pause(CbWindow *self)
+{
+  CbApplication *app = get_cb_app(self);
+  if (app == NULL)
+    return;
+
+  bool paused = self->active_dialog_pauses_translation ||
+                (self->nested_binding_dialog != NULL);
+  cb_application_set_translation_paused(app, paused);
+}
+
+static void
+push_state_to_active_dialog(CbWindow *self)
+{
+  if (self->active_dialog == NULL)
+    return;
+
+  if (CB_IS_EXTRA_BUTTONS_DIALOG(self->active_dialog)) {
+    cb_extra_buttons_dialog_set_input_state(
+      CB_EXTRA_BUTTONS_DIALOG(self->active_dialog),
+      &self->last_processed_state,
+      self->last_latched_state);
+  } else if (CB_IS_SENSORS_DIALOG(self->active_dialog)) {
+    cb_sensors_dialog_set_input_state(
+      CB_SENSORS_DIALOG(self->active_dialog),
+      &self->last_processed_state,
+      self->last_latched_state);
+  }
 }
 
 static void
@@ -121,6 +228,13 @@ refresh_mapping_ui(CbWindow *self)
 
   if (self->controller_view != NULL)
     cb_controller_view_refresh_mapping(self->controller_view);
+
+  if (self->active_dialog != NULL) {
+    if (CB_IS_EXTRA_BUTTONS_DIALOG(self->active_dialog))
+      cb_extra_buttons_dialog_refresh_mapping(CB_EXTRA_BUTTONS_DIALOG(self->active_dialog));
+    else if (CB_IS_SENSORS_DIALOG(self->active_dialog))
+      cb_sensors_dialog_refresh_mapping(CB_SENSORS_DIALOG(self->active_dialog));
+  }
 
   update_stick_bar(self);
 
@@ -133,20 +247,22 @@ static void
 on_active_dialog_closed(AdwDialog *dialog, gpointer user_data)
 {
   CbWindow *self = CB_WINDOW(user_data);
-  bool was_pausing = false;
+  bool had_sensor_preview = false;
   if (self->active_dialog == dialog) {
-    was_pausing = self->active_dialog_pauses_translation;
+    had_sensor_preview = self->active_dialog_uses_sensor_preview;
     self->active_dialog = NULL;
     self->active_dialog_requires_controller = false;
     self->active_dialog_pauses_translation = false;
+    self->active_dialog_uses_sensor_preview = false;
   }
 
-  if (was_pausing) {
+  if (had_sensor_preview) {
     CbApplication *app = get_cb_app(self);
     if (app != NULL)
-      cb_application_set_translation_paused(app, false);
+      cb_application_set_sensor_preview_active(app, false);
   }
 
+  sync_translation_pause(self);
   save_config_or_toast(self, true);
 }
 
@@ -154,17 +270,21 @@ static void
 present_tracked_dialog(CbWindow *self,
                        AdwDialog *dialog,
                        bool requires_controller,
-                       bool pauses_translation)
+                       bool pauses_translation,
+                       bool uses_sensor_preview)
 {
   self->active_dialog = dialog;
   self->active_dialog_requires_controller = requires_controller;
   self->active_dialog_pauses_translation = pauses_translation;
+  self->active_dialog_uses_sensor_preview = uses_sensor_preview;
 
-  if (pauses_translation) {
+  if (uses_sensor_preview) {
     CbApplication *app = get_cb_app(self);
     if (app != NULL)
-      cb_application_set_translation_paused(app, true);
+      cb_application_set_sensor_preview_active(app, true);
   }
+
+  sync_translation_pause(self);
 
   g_signal_connect_object(dialog,
                           "closed",
@@ -172,6 +292,16 @@ present_tracked_dialog(CbWindow *self,
                           self,
                           0);
   adw_dialog_present(dialog, GTK_WIDGET(self));
+}
+
+static void
+close_controller_dialogs(CbWindow *self)
+{
+  if (self->nested_binding_dialog != NULL)
+    adw_dialog_close(self->nested_binding_dialog);
+
+  if (self->active_dialog != NULL && self->active_dialog_requires_controller)
+    adw_dialog_close(self->active_dialog);
 }
 
 static void
@@ -184,7 +314,54 @@ on_binding_dialog_changed(CbBindingDialog *dialog G_GNUC_UNUSED,
 }
 
 static void
+on_nested_binding_dialog_closed(AdwDialog *dialog, gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  if (self->nested_binding_dialog == dialog)
+    self->nested_binding_dialog = NULL;
+
+  sync_translation_pause(self);
+  save_config_or_toast(self, true);
+}
+
+static void
+on_nested_input_selected(AdwDialog *parent G_GNUC_UNUSED,
+                         int input_id,
+                         gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  if (self->config == NULL || self->nested_binding_dialog != NULL)
+    return;
+
+  AdwDialog *dialog = cb_binding_dialog_new(self->active_layout,
+                                            (CbInputId)input_id,
+                                            &self->config->mapping);
+  self->nested_binding_dialog = dialog;
+  sync_translation_pause(self);
+
+  g_signal_connect_object(dialog,
+                          "changed",
+                          G_CALLBACK(on_binding_dialog_changed),
+                          self,
+                          0);
+  g_signal_connect_object(dialog,
+                          "closed",
+                          G_CALLBACK(on_nested_binding_dialog_closed),
+                          self,
+                          0);
+  adw_dialog_present(dialog, GTK_WIDGET(self));
+}
+
+static void
 on_stick_dialog_changed(CbStickDialog *dialog G_GNUC_UNUSED, gpointer user_data)
+{
+  CbWindow *self = CB_WINDOW(user_data);
+  mark_config_dirty(self);
+  refresh_mapping_ui(self);
+}
+
+static void
+on_sensors_dialog_changed(CbSensorsDialog *dialog G_GNUC_UNUSED, gpointer user_data)
 {
   CbWindow *self = CB_WINDOW(user_data);
   mark_config_dirty(self);
@@ -203,7 +380,52 @@ open_stick_dialog(CbWindow *self, CbStickId stick)
                           G_CALLBACK(on_stick_dialog_changed),
                           self,
                           0);
-  present_tracked_dialog(self, dialog, true, false);
+  present_tracked_dialog(self, dialog, true, false, false);
+}
+
+static void
+open_extra_buttons_dialog(CbWindow *self)
+{
+  if (self->config == NULL ||
+      self->active_dialog != NULL ||
+      !cb_gamepad_capabilities_has_extra_buttons(&self->active_caps))
+    return;
+
+  AdwDialog *dialog = cb_extra_buttons_dialog_new(self->active_layout,
+                                                  &self->active_caps,
+                                                  &self->config->mapping);
+  g_signal_connect_object(dialog,
+                          "input-selected",
+                          G_CALLBACK(on_nested_input_selected),
+                          self,
+                          0);
+  present_tracked_dialog(self, dialog, true, false, false);
+  push_state_to_active_dialog(self);
+}
+
+static void
+open_sensors_dialog(CbWindow *self)
+{
+  if (self->config == NULL ||
+      self->active_dialog != NULL ||
+      !cb_gamepad_capabilities_has_sensors_or_touchpad(&self->active_caps))
+    return;
+
+  AdwDialog *dialog = cb_sensors_dialog_new(self->active_layout,
+                                            &self->active_caps,
+                                            &self->config->mapping);
+  g_signal_connect_object(dialog,
+                          "changed",
+                          G_CALLBACK(on_sensors_dialog_changed),
+                          self,
+                          0);
+  g_signal_connect_object(dialog,
+                          "input-selected",
+                          G_CALLBACK(on_nested_input_selected),
+                          self,
+                          0);
+  present_tracked_dialog(self, dialog, true, false, true);
+  push_state_to_active_dialog(self);
 }
 
 static void
@@ -224,7 +446,7 @@ on_controller_input_clicked(CbControllerView *view G_GNUC_UNUSED,
                           self,
                           0);
   /* Pause live injection while binding dialog is open to prevent stray keypresses */
-  present_tracked_dialog(self, dialog, true, true);
+  present_tracked_dialog(self, dialog, true, true, false);
 }
 
 static void
@@ -246,6 +468,18 @@ static void
 on_rstick_btn_clicked(GtkButton *button G_GNUC_UNUSED, gpointer user_data)
 {
   open_stick_dialog(CB_WINDOW(user_data), CB_STICK_RIGHT);
+}
+
+static void
+on_extra_buttons_btn_clicked(GtkButton *button G_GNUC_UNUSED, gpointer user_data)
+{
+  open_extra_buttons_dialog(CB_WINDOW(user_data));
+}
+
+static void
+on_sensors_btn_clicked(GtkButton *button G_GNUC_UNUSED, gpointer user_data)
+{
+  open_sensors_dialog(CB_WINDOW(user_data));
 }
 
 typedef struct {
@@ -431,7 +665,7 @@ on_settings_action(GSimpleAction *action G_GNUC_UNUSED,
                         settings_dialog_data_free,
                         0);
 
-  present_tracked_dialog(self, dialog, false, false);
+  present_tracked_dialog(self, dialog, false, false, false);
 }
 
 static void
@@ -463,8 +697,8 @@ on_reset_mappings_action(GSimpleAction *action G_GNUC_UNUSED,
 
   AdwDialog *dialog = adw_alert_dialog_new(
     "Reset All Mappings?",
-    "All button, trigger, scroll, and analog stick bindings will be cleared. "
-    "Your desktop portal authorization will be kept.");
+    "All button, extra button, trigger, scroll, analog stick, and motion/touchpad "
+    "settings will be reset. Your desktop portal authorization will be kept.");
 
   adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog),
                                  "cancel", "Cancel",
@@ -482,7 +716,7 @@ on_reset_mappings_action(GSimpleAction *action G_GNUC_UNUSED,
                           self,
                           0);
 
-  present_tracked_dialog(self, dialog, false, false);
+  present_tracked_dialog(self, dialog, false, false, false);
 }
 
 static const GActionEntry win_actions[] = {
@@ -537,7 +771,18 @@ sync_active_controller(CbWindow *self)
 
   CbGamepadInfo info;
   if (cb_gamepad_manager_get_active_info(self->gamepad_manager, &info)) {
+    bool controller_changed =
+      (self->active_controller_id != 0 && self->active_controller_id != info.id) ||
+      (self->active_controller_id == info.id &&
+       !cb_gamepad_capabilities_equal(&self->active_caps, &info.caps));
+
+    if (controller_changed)
+      close_controller_dialogs(self);
+
+    self->active_controller_id = info.id;
     self->active_layout = info.layout;
+    self->active_caps = info.caps;
+
     const char *layout_name = cb_controller_layout_to_string(info.layout);
     g_autofree char *subtitle = g_strdup_printf("%s Layout", layout_name);
     cb_window_set_subtitle(self, subtitle);
@@ -545,6 +790,8 @@ sync_active_controller(CbWindow *self)
 
     if (self->controller_view != NULL)
       cb_controller_view_set_layout(self->controller_view, info.layout);
+
+    update_stick_bar(self);
 
     /* Keep dropdown selected index in sync without re-entering notify::selected */
     self->updating_dropdown = true;
@@ -557,13 +804,15 @@ sync_active_controller(CbWindow *self)
     }
     self->updating_dropdown = false;
   } else {
+    self->active_controller_id = 0;
     self->active_layout = CB_LAYOUT_UNKNOWN;
+    memset(&self->active_caps, 0, sizeof(self->active_caps));
     cb_window_set_subtitle(self, "No controller connected");
     cb_window_show_page(self, "empty");
+    update_stick_bar(self);
 
     /* Close controller-dependent editor dialogs if all controllers disconnect */
-    if (self->active_dialog != NULL && self->active_dialog_requires_controller)
-      adw_dialog_close(self->active_dialog);
+    close_controller_dialogs(self);
   }
 
   CbApplication *app = get_cb_app(self);
@@ -665,6 +914,14 @@ cb_window_dispose(GObject *object)
   if (self->enable_switch != NULL)
     g_clear_signal_handler(&self->switch_state_set_id, self->enable_switch);
 
+  if (self->active_dialog_uses_sensor_preview) {
+    CbApplication *app = get_cb_app(self);
+    if (app != NULL)
+      cb_application_set_sensor_preview_active(app, false);
+    self->active_dialog_uses_sensor_preview = false;
+  }
+
+  self->nested_binding_dialog = NULL;
   self->active_dialog = NULL;
   g_clear_pointer(&self->dropdown_ids, g_array_unref);
 
@@ -732,8 +989,11 @@ cb_window_init(CbWindow *self)
                                             self);
   gtk_box_append(self->canvas_container, view);
 
-  /* Compact bottom bar for quick 1-click whole-stick mode configuration */
-  GtkWidget *stick_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+  /* Compact wrapping bottom bar for whole-stick mode & dynamic extra/sensor controls */
+  GtkWidget *stick_bar = adw_wrap_box_new();
+  adw_wrap_box_set_child_spacing(ADW_WRAP_BOX(stick_bar), 10);
+  adw_wrap_box_set_line_spacing(ADW_WRAP_BOX(stick_bar), 6);
+  adw_wrap_box_set_align(ADW_WRAP_BOX(stick_bar), 0.5f);
   gtk_widget_set_halign(stick_bar, GTK_ALIGN_CENTER);
   gtk_widget_add_css_class(stick_bar, "stick-bar");
 
@@ -749,8 +1009,28 @@ cb_window_init(CbWindow *self)
   g_signal_connect(rstick_btn, "clicked", G_CALLBACK(on_rstick_btn_clicked), self);
   self->rstick_mode_btn = GTK_BUTTON(rstick_btn);
 
-  gtk_box_append(GTK_BOX(stick_bar), lstick_btn);
-  gtk_box_append(GTK_BOX(stick_bar), rstick_btn);
+  GtkWidget *extra_btn = gtk_button_new_with_label("Extra Buttons");
+  gtk_widget_add_css_class(extra_btn, "stick-mode-pill");
+  gtk_widget_set_tooltip_text(extra_btn,
+                              "Configure extra buttons detected on this controller");
+  gtk_widget_set_visible(extra_btn, FALSE);
+  g_signal_connect(extra_btn, "clicked",
+                   G_CALLBACK(on_extra_buttons_btn_clicked), self);
+  self->extra_buttons_btn = GTK_BUTTON(extra_btn);
+
+  GtkWidget *sensors_btn = gtk_button_new_with_label("Sensors & Touchpad");
+  gtk_widget_add_css_class(sensors_btn, "stick-mode-pill");
+  gtk_widget_set_tooltip_text(sensors_btn,
+                              "Configure gyroscope, tilt, and touchpad settings");
+  gtk_widget_set_visible(sensors_btn, FALSE);
+  g_signal_connect(sensors_btn, "clicked",
+                   G_CALLBACK(on_sensors_btn_clicked), self);
+  self->sensors_btn = GTK_BUTTON(sensors_btn);
+
+  adw_wrap_box_append(ADW_WRAP_BOX(stick_bar), lstick_btn);
+  adw_wrap_box_append(ADW_WRAP_BOX(stick_bar), rstick_btn);
+  adw_wrap_box_append(ADW_WRAP_BOX(stick_bar), extra_btn);
+  adw_wrap_box_append(ADW_WRAP_BOX(stick_bar), sensors_btn);
   gtk_box_append(self->canvas_container, stick_bar);
 }
 
@@ -865,8 +1145,15 @@ cb_window_set_processed_state(CbWindow *self,
                               const CbProcessedInputState *state)
 {
   g_return_if_fail(CB_IS_WINDOW(self));
+  if (state != NULL)
+    self->last_processed_state = *state;
+  else
+    memset(&self->last_processed_state, 0, sizeof(self->last_processed_state));
+
   if (self->controller_view != NULL)
     cb_controller_view_set_input_state(self->controller_view, state);
+
+  push_state_to_active_dialog(self);
 }
 
 void
@@ -874,8 +1161,15 @@ cb_window_set_latched_state(CbWindow *self,
                             const bool latched[CB_INPUT_COUNT])
 {
   g_return_if_fail(CB_IS_WINDOW(self));
+  if (latched != NULL)
+    memcpy(self->last_latched_state, latched, sizeof(self->last_latched_state));
+  else
+    memset(self->last_latched_state, 0, sizeof(self->last_latched_state));
+
   if (self->controller_view != NULL)
     cb_controller_view_set_latched_state(self->controller_view, latched);
+
+  push_state_to_active_dialog(self);
 }
 
 void

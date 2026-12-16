@@ -56,10 +56,10 @@ A libadwaita (GTK4 + C) desktop application that translates gamepad inputs (via 
 - [x] Build polished `Macro` step editor (`+ Key`, `+ Mouse`, `+ Scroll`, `+ Delay`, step type Tap/Press/Release, reorder, delete) and in-dialog real-time **Record** mode capturing keystrokes/clicks and delays
 
 ## Phase 10 (1.1.0) — Extra Buttons & Sensors (SDL3)
-- [ ] Expand `CbInputId` and `CbGamepadManager` with SDL3 extra buttons (`TOUCHPAD`, `MISC1`, `LEFT/RIGHT_PADDLE1/2`, `MISC2..6`) discovered dynamically via `SDL_GamepadHasButton()`, exposed cleanly at the bottom of the canvas only when present on the active controller
-- [ ] Implement `SDL_SENSOR_GYRO` → Mouse movement (activation modes: Off / Always On / Hold button / Toggle button, sensitivity, Yaw/Roll/Combined axis, invert X/Y, tremor deadzone) with per-row `↺` reset controls
-- [ ] Implement `SDL_SENSOR_ACCEL` → 4-way Tilt directional bindings (Left/Right/Forward/Back) with neutral Recenter calibration and angle threshold, mappable through the full Bind Dialog
-- [ ] Implement PS4/PS5 Touchpad modes (`SDL_GetNumGamepadTouchpads`): Off (System Default to avoid duplicating KDE/libinput cursor), Trackpad Mouse, and Left/Right Split Touchpad Click
+- [x] Expand `CbInputId` and `CbGamepadManager` with SDL3 extra buttons (`TOUCHPAD`, `MISC1`, `LEFT/RIGHT_PADDLE1/2`, `MISC2..6`) discovered dynamically via `SDL_GamepadHasButton()`, exposed cleanly at the bottom of the canvas only when present on the active controller
+- [x] Implement `SDL_SENSOR_GYRO` → Mouse movement (activation modes: Off / Always On / Hold button / Toggle button, sensitivity, Yaw/Roll/Combined axis, invert X/Y, tremor deadzone) with per-row `↺` reset controls
+- [x] Implement `SDL_SENSOR_ACCEL` → 4-way Tilt directional bindings (Left/Right/Forward/Back) with neutral Recenter calibration and angle threshold, mappable through the full Bind Dialog
+- [x] Implement PS4/PS5 Touchpad modes (`SDL_GetNumGamepadTouchpads`): Off (System Default to avoid duplicating KDE/libinput cursor), Trackpad Mouse, and Left/Right Split Touchpad Click
 
 ## Phase 11 (1.1.0) — Verification, Polish & Release 1.1.0
 - [ ] End-to-end live verification on Arch Linux / KDE Wayland (DualShock 4 gyro/accel/touchpad + Xbox/Generic controllers, Long Press, Combos, Macros, Recorder)

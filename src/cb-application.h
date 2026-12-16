@@ -16,11 +16,14 @@ CbAppConfig *cb_application_get_config(CbApplication *self);
 CbGamepadManager *cb_application_get_gamepad_manager(CbApplication *self);
 CbPortalBackend *cb_application_get_portal_backend(CbApplication *self);
 const CbProcessedInputState *cb_application_get_processed_state(CbApplication *self);
+void cb_application_get_latched_state(CbApplication *self,
+                                      bool out_latched[CB_INPUT_COUNT]);
 
 void cb_application_set_translation_enabled(CbApplication *self,
                                             bool enabled,
                                             GtkWindow *parent_window);
 void cb_application_set_translation_paused(CbApplication *self, bool paused);
+void cb_application_set_sensor_preview_active(CbApplication *self, bool active);
 void cb_application_release_all_inputs(CbApplication *self);
 void cb_application_notify_mapping_changed(CbApplication *self);
 

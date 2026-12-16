@@ -29,8 +29,25 @@ static const char *const INPUT_NAMES[CB_INPUT_COUNT] = {
   [CB_INPUT_LSTICK_RIGHT] = "lstick_right",
   [CB_INPUT_RSTICK_UP]    = "rstick_up",
   [CB_INPUT_RSTICK_DOWN]  = "rstick_down",
-  [CB_INPUT_RSTICK_LEFT]  = "rstick_left",
-  [CB_INPUT_RSTICK_RIGHT] = "rstick_right",
+  [CB_INPUT_RSTICK_LEFT]    = "rstick_left",
+  [CB_INPUT_RSTICK_RIGHT]   = "rstick_right",
+  [CB_INPUT_TOUCHPAD]       = "touchpad",
+  [CB_INPUT_MISC1]          = "misc1",
+  [CB_INPUT_L_PADDLE1]      = "l_paddle1",
+  [CB_INPUT_R_PADDLE1]      = "r_paddle1",
+  [CB_INPUT_L_PADDLE2]      = "l_paddle2",
+  [CB_INPUT_R_PADDLE2]      = "r_paddle2",
+  [CB_INPUT_MISC2]          = "misc2",
+  [CB_INPUT_MISC3]          = "misc3",
+  [CB_INPUT_MISC4]          = "misc4",
+  [CB_INPUT_MISC5]          = "misc5",
+  [CB_INPUT_MISC6]          = "misc6",
+  [CB_INPUT_TOUCHPAD_LEFT]  = "touchpad_left",
+  [CB_INPUT_TOUCHPAD_RIGHT] = "touchpad_right",
+  [CB_INPUT_TILT_LEFT]      = "tilt_left",
+  [CB_INPUT_TILT_RIGHT]     = "tilt_right",
+  [CB_INPUT_TILT_FORWARD]   = "tilt_forward",
+  [CB_INPUT_TILT_BACK]      = "tilt_back",
 };
 
 static double
@@ -499,10 +516,54 @@ cb_input_id_get_display_name(CbControllerLayout layout, CbInputId input)
     case CB_INPUT_LSTICK_RIGHT: return "Left Stick Right";
     case CB_INPUT_RSTICK_UP:    return "Right Stick Up";
     case CB_INPUT_RSTICK_DOWN:  return "Right Stick Down";
-    case CB_INPUT_RSTICK_LEFT:  return "Right Stick Left";
-    case CB_INPUT_RSTICK_RIGHT: return "Right Stick Right";
-    default:                    return "Input";
+    case CB_INPUT_RSTICK_LEFT:    return "Right Stick Left";
+    case CB_INPUT_RSTICK_RIGHT:   return "Right Stick Right";
+    case CB_INPUT_TOUCHPAD:       return "Touchpad Click";
+    case CB_INPUT_MISC1:
+      if (layout == CB_LAYOUT_XBOX)        return "Share";
+      if (layout == CB_LAYOUT_PLAYSTATION) return "Mute";
+      if (layout == CB_LAYOUT_NINTENDO)    return "Capture";
+      return "Misc 1";
+    case CB_INPUT_L_PADDLE1:      return "Left Paddle 1";
+    case CB_INPUT_R_PADDLE1:      return "Right Paddle 1";
+    case CB_INPUT_L_PADDLE2:      return "Left Paddle 2";
+    case CB_INPUT_R_PADDLE2:      return "Right Paddle 2";
+    case CB_INPUT_MISC2:          return "Misc 2";
+    case CB_INPUT_MISC3:          return "Misc 3";
+    case CB_INPUT_MISC4:          return "Misc 4";
+    case CB_INPUT_MISC5:          return "Misc 5";
+    case CB_INPUT_MISC6:          return "Misc 6";
+    case CB_INPUT_TOUCHPAD_LEFT:  return "Touchpad Left Click";
+    case CB_INPUT_TOUCHPAD_RIGHT: return "Touchpad Right Click";
+    case CB_INPUT_TILT_LEFT:      return "Tilt Left";
+    case CB_INPUT_TILT_RIGHT:     return "Tilt Right";
+    case CB_INPUT_TILT_FORWARD:   return "Tilt Forward";
+    case CB_INPUT_TILT_BACK:      return "Tilt Back";
+    default:                      return "Input";
   }
+}
+
+bool
+cb_input_id_is_extra_button(CbInputId input)
+{
+  return input >= CB_INPUT_EXTRA_FIRST && input <= CB_INPUT_EXTRA_LAST;
+}
+
+bool
+cb_input_id_is_tilt(CbInputId input)
+{
+  return input == CB_INPUT_TILT_LEFT ||
+         input == CB_INPUT_TILT_RIGHT ||
+         input == CB_INPUT_TILT_FORWARD ||
+         input == CB_INPUT_TILT_BACK;
+}
+
+bool
+cb_input_id_is_valid_gyro_activation(CbInputId input)
+{
+  if (input >= CB_INPUT_SOUTH && input <= CB_INPUT_DPAD_RIGHT)
+    return true;
+  return cb_input_id_is_extra_button(input);
 }
 
 const char *
@@ -560,6 +621,216 @@ cb_stick_config_normalize(CbStickConfig *stick)
 }
 
 void
+cb_gyro_config_set_defaults(CbGyroConfig *gyro)
+{
+  g_return_if_fail(gyro != NULL);
+
+  gyro->mode = CB_GYRO_MODE_OFF;
+  gyro->activation_input = CB_INPUT_L2;
+  gyro->hold_delay_override_ms = 0.0;
+  gyro->h_axis = CB_GYRO_AXIS_COMBINED;
+  gyro->sensitivity = CB_GYRO_SENSITIVITY_DEFAULT;
+  gyro->deadzone_dps = CB_GYRO_DEADZONE_DEFAULT;
+  gyro->invert_x = false;
+  gyro->invert_y = false;
+}
+
+void
+cb_gyro_config_normalize(CbGyroConfig *gyro)
+{
+  g_return_if_fail(gyro != NULL);
+
+  if (gyro->mode != CB_GYRO_MODE_OFF &&
+      gyro->mode != CB_GYRO_MODE_ALWAYS &&
+      gyro->mode != CB_GYRO_MODE_HOLD &&
+      gyro->mode != CB_GYRO_MODE_LONG_PRESS &&
+      gyro->mode != CB_GYRO_MODE_TOGGLE) {
+    gyro->mode = CB_GYRO_MODE_OFF;
+  }
+
+  if (!cb_input_id_is_valid_gyro_activation(gyro->activation_input))
+    gyro->activation_input = CB_INPUT_L2;
+
+  if (!isfinite(gyro->hold_delay_override_ms) || gyro->hold_delay_override_ms <= 0.0) {
+    gyro->hold_delay_override_ms = 0.0;
+  } else {
+    gyro->hold_delay_override_ms = CLAMP(gyro->hold_delay_override_ms,
+                                         CB_HOLD_DELAY_MIN,
+                                         CB_HOLD_DELAY_MAX);
+  }
+
+  if (gyro->h_axis != CB_GYRO_AXIS_COMBINED &&
+      gyro->h_axis != CB_GYRO_AXIS_YAW &&
+      gyro->h_axis != CB_GYRO_AXIS_ROLL) {
+    gyro->h_axis = CB_GYRO_AXIS_COMBINED;
+  }
+
+  gyro->sensitivity = sanitize_double(gyro->sensitivity,
+                                      CB_GYRO_SENSITIVITY_DEFAULT,
+                                      CB_GYRO_SENSITIVITY_MIN,
+                                      CB_GYRO_SENSITIVITY_MAX);
+  gyro->deadzone_dps = sanitize_double(gyro->deadzone_dps,
+                                       CB_GYRO_DEADZONE_DEFAULT,
+                                       CB_GYRO_DEADZONE_MIN,
+                                       CB_GYRO_DEADZONE_MAX);
+}
+
+double
+cb_mapping_config_get_effective_gyro_hold_delay_ms(const CbMappingConfig *mapping)
+{
+  if (mapping == NULL)
+    return CB_HOLD_DELAY_DEFAULT;
+
+  double ov = mapping->gyro.hold_delay_override_ms;
+  if (isfinite(ov) && ov > 0.0)
+    return CLAMP(ov, CB_HOLD_DELAY_MIN, CB_HOLD_DELAY_MAX);
+
+  return sanitize_double(mapping->hold_delay_ms,
+                         CB_HOLD_DELAY_DEFAULT,
+                         CB_HOLD_DELAY_MIN,
+                         CB_HOLD_DELAY_MAX);
+}
+
+void
+cb_tilt_config_set_defaults(CbTiltConfig *tilt)
+{
+  g_return_if_fail(tilt != NULL);
+
+  tilt->activation = CB_TILT_ACTIVATION_OFF;
+  tilt->activation_input = CB_INPUT_L1;
+  tilt->hold_delay_override_ms = 0.0;
+  tilt->style = CB_TILT_STYLE_CONTINUOUS;
+  tilt->threshold_deg = CB_TILT_THRESHOLD_DEFAULT;
+  tilt->flick_speed_dps = CB_TILT_FLICK_SPEED_DEFAULT;
+  tilt->neutral[0] = 0.0;
+  tilt->neutral[1] = 1.0;
+  tilt->neutral[2] = 0.0;
+}
+
+void
+cb_tilt_config_normalize(CbTiltConfig *tilt)
+{
+  g_return_if_fail(tilt != NULL);
+
+  if (tilt->activation != CB_TILT_ACTIVATION_OFF &&
+      tilt->activation != CB_TILT_ACTIVATION_ALWAYS &&
+      tilt->activation != CB_TILT_ACTIVATION_HOLD &&
+      tilt->activation != CB_TILT_ACTIVATION_LONG_PRESS &&
+      tilt->activation != CB_TILT_ACTIVATION_TOGGLE) {
+    tilt->activation = CB_TILT_ACTIVATION_OFF;
+  }
+
+  if (!cb_input_id_is_valid_gyro_activation(tilt->activation_input))
+    tilt->activation_input = CB_INPUT_L1;
+
+  if (!isfinite(tilt->hold_delay_override_ms) || tilt->hold_delay_override_ms <= 0.0) {
+    tilt->hold_delay_override_ms = 0.0;
+  } else {
+    tilt->hold_delay_override_ms = CLAMP(tilt->hold_delay_override_ms,
+                                         CB_HOLD_DELAY_MIN,
+                                         CB_HOLD_DELAY_MAX);
+  }
+
+  if (tilt->style != CB_TILT_STYLE_CONTINUOUS &&
+      tilt->style != CB_TILT_STYLE_FLICK) {
+    tilt->style = CB_TILT_STYLE_CONTINUOUS;
+  }
+
+  tilt->threshold_deg = sanitize_double(tilt->threshold_deg,
+                                        CB_TILT_THRESHOLD_DEFAULT,
+                                        CB_TILT_THRESHOLD_MIN,
+                                        CB_TILT_THRESHOLD_MAX);
+  tilt->flick_speed_dps = sanitize_double(tilt->flick_speed_dps,
+                                          CB_TILT_FLICK_SPEED_DEFAULT,
+                                          CB_TILT_FLICK_SPEED_MIN,
+                                          CB_TILT_FLICK_SPEED_MAX);
+
+  bool finite = isfinite(tilt->neutral[0]) &&
+                isfinite(tilt->neutral[1]) &&
+                isfinite(tilt->neutral[2]);
+  double norm = finite ? sqrt(tilt->neutral[0] * tilt->neutral[0] +
+                              tilt->neutral[1] * tilt->neutral[1] +
+                              tilt->neutral[2] * tilt->neutral[2])
+                       : 0.0;
+  if (!finite || norm < 0.1) {
+    tilt->neutral[0] = 0.0;
+    tilt->neutral[1] = 1.0;
+    tilt->neutral[2] = 0.0;
+  } else {
+    tilt->neutral[0] /= norm;
+    tilt->neutral[1] /= norm;
+    tilt->neutral[2] /= norm;
+  }
+}
+
+void
+cb_tilt_config_set_neutral(CbTiltConfig *tilt, const double vec[3])
+{
+  g_return_if_fail(tilt != NULL);
+  if (vec == NULL) {
+    tilt->neutral[0] = 0.0;
+    tilt->neutral[1] = 1.0;
+    tilt->neutral[2] = 0.0;
+    return;
+  }
+
+  tilt->neutral[0] = vec[0];
+  tilt->neutral[1] = vec[1];
+  tilt->neutral[2] = vec[2];
+  cb_tilt_config_normalize(tilt);
+}
+
+bool
+cb_tilt_config_is_enabled(const CbTiltConfig *tilt)
+{
+  return tilt != NULL && tilt->activation != CB_TILT_ACTIVATION_OFF;
+}
+
+double
+cb_mapping_config_get_effective_tilt_hold_delay_ms(const CbMappingConfig *mapping)
+{
+  if (mapping == NULL)
+    return CB_HOLD_DELAY_DEFAULT;
+
+  double ov = mapping->tilt.hold_delay_override_ms;
+  if (isfinite(ov) && ov > 0.0)
+    return CLAMP(ov, CB_HOLD_DELAY_MIN, CB_HOLD_DELAY_MAX);
+
+  return sanitize_double(mapping->hold_delay_ms,
+                         CB_HOLD_DELAY_DEFAULT,
+                         CB_HOLD_DELAY_MIN,
+                         CB_HOLD_DELAY_MAX);
+}
+
+void
+cb_touchpad_config_set_defaults(CbTouchpadConfig *touchpad)
+{
+  g_return_if_fail(touchpad != NULL);
+
+  touchpad->mode = CB_TOUCHPAD_MODE_OFF;
+  touchpad->sensitivity = CB_TOUCHPAD_SENSITIVITY_DEFAULT;
+  touchpad->invert_x = false;
+  touchpad->invert_y = false;
+}
+
+void
+cb_touchpad_config_normalize(CbTouchpadConfig *touchpad)
+{
+  g_return_if_fail(touchpad != NULL);
+
+  if (touchpad->mode != CB_TOUCHPAD_MODE_OFF &&
+      touchpad->mode != CB_TOUCHPAD_MODE_MOUSE &&
+      touchpad->mode != CB_TOUCHPAD_MODE_SPLIT_CLICK) {
+    touchpad->mode = CB_TOUCHPAD_MODE_OFF;
+  }
+
+  touchpad->sensitivity = sanitize_double(touchpad->sensitivity,
+                                          CB_TOUCHPAD_SENSITIVITY_DEFAULT,
+                                          CB_TOUCHPAD_SENSITIVITY_MIN,
+                                          CB_TOUCHPAD_SENSITIVITY_MAX);
+}
+
+void
 cb_mapping_config_reset(CbMappingConfig *mapping)
 {
   g_return_if_fail(mapping != NULL);
@@ -572,6 +843,10 @@ cb_mapping_config_reset(CbMappingConfig *mapping)
 
   for (int s = 0; s < CB_STICK_COUNT; s++)
     cb_stick_config_set_defaults(&mapping->sticks[s]);
+
+  cb_gyro_config_set_defaults(&mapping->gyro);
+  cb_tilt_config_set_defaults(&mapping->tilt);
+  cb_touchpad_config_set_defaults(&mapping->touchpad);
 
   mapping->trigger_threshold = CB_TRIGGER_THRESHOLD_DEFAULT;
   mapping->scroll_rate = CB_SCROLL_RATE_DEFAULT;
@@ -831,6 +1106,19 @@ cb_mapping_config_is_input_active(const CbMappingConfig *mapping,
     case CB_INPUT_RSTICK_RIGHT:
       return mapping->sticks[CB_STICK_RIGHT].mode == CB_STICK_MODE_DIRECTIONAL;
 
+    case CB_INPUT_TILT_LEFT:
+    case CB_INPUT_TILT_RIGHT:
+    case CB_INPUT_TILT_FORWARD:
+    case CB_INPUT_TILT_BACK:
+      return cb_tilt_config_is_enabled(&mapping->tilt);
+
+    case CB_INPUT_TOUCHPAD:
+      return mapping->touchpad.mode != CB_TOUCHPAD_MODE_SPLIT_CLICK;
+
+    case CB_INPUT_TOUCHPAD_LEFT:
+    case CB_INPUT_TOUCHPAD_RIGHT:
+      return mapping->touchpad.mode == CB_TOUCHPAD_MODE_SPLIT_CLICK;
+
     default:
       return true;
   }
@@ -1001,6 +1289,192 @@ serialize_action(JsonBuilder *builder, const CbAction *action)
   json_builder_end_object(builder);
 }
 
+static const char *
+gyro_mode_to_string(CbGyroMode mode)
+{
+  switch (mode) {
+    case CB_GYRO_MODE_ALWAYS:     return "always";
+    case CB_GYRO_MODE_HOLD:       return "hold";
+    case CB_GYRO_MODE_LONG_PRESS: return "long_press";
+    case CB_GYRO_MODE_TOGGLE:     return "toggle";
+    case CB_GYRO_MODE_OFF:
+    default:                      return "off";
+  }
+}
+
+static bool
+gyro_mode_from_string(const char *str, CbGyroMode *out_mode)
+{
+  if (str == NULL) return false;
+  if (g_strcmp0(str, "off") == 0)        { *out_mode = CB_GYRO_MODE_OFF;        return true; }
+  if (g_strcmp0(str, "always") == 0)     { *out_mode = CB_GYRO_MODE_ALWAYS;     return true; }
+  if (g_strcmp0(str, "hold") == 0)       { *out_mode = CB_GYRO_MODE_HOLD;       return true; }
+  if (g_strcmp0(str, "long_press") == 0) { *out_mode = CB_GYRO_MODE_LONG_PRESS; return true; }
+  if (g_strcmp0(str, "toggle") == 0)     { *out_mode = CB_GYRO_MODE_TOGGLE;     return true; }
+  return false;
+}
+
+static const char *
+gyro_axis_to_string(CbGyroHorizontalAxis axis)
+{
+  switch (axis) {
+    case CB_GYRO_AXIS_YAW:      return "yaw";
+    case CB_GYRO_AXIS_ROLL:     return "roll";
+    case CB_GYRO_AXIS_COMBINED:
+    default:                    return "combined";
+  }
+}
+
+static bool
+gyro_axis_from_string(const char *str, CbGyroHorizontalAxis *out_axis)
+{
+  if (str == NULL) return false;
+  if (g_strcmp0(str, "combined") == 0) { *out_axis = CB_GYRO_AXIS_COMBINED; return true; }
+  if (g_strcmp0(str, "yaw") == 0)      { *out_axis = CB_GYRO_AXIS_YAW;      return true; }
+  if (g_strcmp0(str, "roll") == 0)     { *out_axis = CB_GYRO_AXIS_ROLL;     return true; }
+  return false;
+}
+
+static const char *
+touchpad_mode_to_string(CbTouchpadMode mode)
+{
+  switch (mode) {
+    case CB_TOUCHPAD_MODE_MOUSE:       return "mouse";
+    case CB_TOUCHPAD_MODE_SPLIT_CLICK: return "split_click";
+    case CB_TOUCHPAD_MODE_OFF:
+    default:                           return "off";
+  }
+}
+
+static bool
+touchpad_mode_from_string(const char *str, CbTouchpadMode *out_mode)
+{
+  if (str == NULL) return false;
+  if (g_strcmp0(str, "off") == 0)         { *out_mode = CB_TOUCHPAD_MODE_OFF;         return true; }
+  if (g_strcmp0(str, "mouse") == 0)       { *out_mode = CB_TOUCHPAD_MODE_MOUSE;       return true; }
+  if (g_strcmp0(str, "split_click") == 0) { *out_mode = CB_TOUCHPAD_MODE_SPLIT_CLICK; return true; }
+  return false;
+}
+
+static void
+serialize_gyro(JsonBuilder *builder, const CbGyroConfig *gyro)
+{
+  CbGyroConfig norm = *gyro;
+  cb_gyro_config_normalize(&norm);
+
+  json_builder_set_member_name(builder, "gyro");
+  json_builder_begin_object(builder);
+  json_builder_set_member_name(builder, "mode");
+  json_builder_add_string_value(builder, gyro_mode_to_string(norm.mode));
+  json_builder_set_member_name(builder, "activation_input");
+  json_builder_add_string_value(builder, INPUT_NAMES[norm.activation_input]);
+  if (norm.hold_delay_override_ms > 0.0) {
+    json_builder_set_member_name(builder, "hold_delay_override_ms");
+    json_builder_add_double_value(builder, norm.hold_delay_override_ms);
+  }
+  json_builder_set_member_name(builder, "h_axis");
+  json_builder_add_string_value(builder, gyro_axis_to_string(norm.h_axis));
+  json_builder_set_member_name(builder, "sensitivity");
+  json_builder_add_double_value(builder, norm.sensitivity);
+  json_builder_set_member_name(builder, "deadzone_dps");
+  json_builder_add_double_value(builder, norm.deadzone_dps);
+  json_builder_set_member_name(builder, "invert_x");
+  json_builder_add_boolean_value(builder, norm.invert_x);
+  json_builder_set_member_name(builder, "invert_y");
+  json_builder_add_boolean_value(builder, norm.invert_y);
+  json_builder_end_object(builder);
+}
+
+static const char *
+tilt_activation_to_string(CbTiltActivation act)
+{
+  switch (act) {
+    case CB_TILT_ACTIVATION_ALWAYS:     return "always";
+    case CB_TILT_ACTIVATION_HOLD:       return "hold";
+    case CB_TILT_ACTIVATION_LONG_PRESS: return "long_press";
+    case CB_TILT_ACTIVATION_TOGGLE:     return "toggle";
+    case CB_TILT_ACTIVATION_OFF:
+    default:                            return "off";
+  }
+}
+
+static bool
+tilt_activation_from_string(const char *str, CbTiltActivation *out_act)
+{
+  if (str == NULL) return false;
+  if (g_strcmp0(str, "off") == 0)        { *out_act = CB_TILT_ACTIVATION_OFF;        return true; }
+  if (g_strcmp0(str, "always") == 0)     { *out_act = CB_TILT_ACTIVATION_ALWAYS;     return true; }
+  if (g_strcmp0(str, "hold") == 0)       { *out_act = CB_TILT_ACTIVATION_HOLD;       return true; }
+  if (g_strcmp0(str, "long_press") == 0) { *out_act = CB_TILT_ACTIVATION_LONG_PRESS; return true; }
+  if (g_strcmp0(str, "toggle") == 0)     { *out_act = CB_TILT_ACTIVATION_TOGGLE;     return true; }
+  return false;
+}
+
+static const char *
+tilt_style_to_string(CbTiltStyle style)
+{
+  return style == CB_TILT_STYLE_FLICK ? "flick" : "continuous";
+}
+
+static bool
+tilt_style_from_string(const char *str, CbTiltStyle *out_style)
+{
+  if (str == NULL) return false;
+  if (g_strcmp0(str, "continuous") == 0) { *out_style = CB_TILT_STYLE_CONTINUOUS; return true; }
+  if (g_strcmp0(str, "flick") == 0)      { *out_style = CB_TILT_STYLE_FLICK;      return true; }
+  return false;
+}
+
+static void
+serialize_tilt(JsonBuilder *builder, const CbTiltConfig *tilt)
+{
+  CbTiltConfig norm = *tilt;
+  cb_tilt_config_normalize(&norm);
+
+  json_builder_set_member_name(builder, "tilt");
+  json_builder_begin_object(builder);
+  json_builder_set_member_name(builder, "activation");
+  json_builder_add_string_value(builder, tilt_activation_to_string(norm.activation));
+  json_builder_set_member_name(builder, "activation_input");
+  json_builder_add_string_value(builder, INPUT_NAMES[norm.activation_input]);
+  if (norm.hold_delay_override_ms > 0.0) {
+    json_builder_set_member_name(builder, "hold_delay_override_ms");
+    json_builder_add_double_value(builder, norm.hold_delay_override_ms);
+  }
+  json_builder_set_member_name(builder, "style");
+  json_builder_add_string_value(builder, tilt_style_to_string(norm.style));
+  json_builder_set_member_name(builder, "threshold_deg");
+  json_builder_add_double_value(builder, norm.threshold_deg);
+  json_builder_set_member_name(builder, "flick_speed_dps");
+  json_builder_add_double_value(builder, norm.flick_speed_dps);
+  json_builder_set_member_name(builder, "neutral");
+  json_builder_begin_array(builder);
+  json_builder_add_double_value(builder, norm.neutral[0]);
+  json_builder_add_double_value(builder, norm.neutral[1]);
+  json_builder_add_double_value(builder, norm.neutral[2]);
+  json_builder_end_array(builder);
+  json_builder_end_object(builder);
+}
+
+static void
+serialize_touchpad(JsonBuilder *builder, const CbTouchpadConfig *tp)
+{
+  CbTouchpadConfig norm = *tp;
+  cb_touchpad_config_normalize(&norm);
+
+  json_builder_set_member_name(builder, "touchpad");
+  json_builder_begin_object(builder);
+  json_builder_set_member_name(builder, "mode");
+  json_builder_add_string_value(builder, touchpad_mode_to_string(norm.mode));
+  json_builder_set_member_name(builder, "sensitivity");
+  json_builder_add_double_value(builder, norm.sensitivity);
+  json_builder_set_member_name(builder, "invert_x");
+  json_builder_add_boolean_value(builder, norm.invert_x);
+  json_builder_set_member_name(builder, "invert_y");
+  json_builder_add_boolean_value(builder, norm.invert_y);
+  json_builder_end_object(builder);
+}
+
 static void
 serialize_stick(JsonBuilder *builder, const char *name, const CbStickConfig *stick)
 {
@@ -1072,6 +1546,10 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
   serialize_stick(builder, "right", &cfg->mapping.sticks[CB_STICK_RIGHT]);
   json_builder_end_object(builder);
 
+  serialize_gyro(builder, &cfg->mapping.gyro);
+  serialize_tilt(builder, &cfg->mapping.tilt);
+  serialize_touchpad(builder, &cfg->mapping.touchpad);
+
   json_builder_set_member_name(builder, "bindings");
   json_builder_begin_object(builder);
   for (int i = 0; i < CB_INPUT_COUNT; i++) {
@@ -1128,12 +1606,8 @@ cb_app_config_save_to_file(const CbAppConfig *cfg,
 }
 
 static bool
-json_object_get_safe_double(JsonObject *obj, const char *member, double *out_val)
+json_node_get_safe_double(JsonNode *node, double *out_val)
 {
-  if (!json_object_has_member(obj, member))
-    return false;
-
-  JsonNode *node = json_object_get_member(obj, member);
   if (node == NULL || !JSON_NODE_HOLDS_VALUE(node))
     return false;
 
@@ -1151,6 +1625,15 @@ json_object_get_safe_double(JsonObject *obj, const char *member, double *out_val
 
   *out_val = val;
   return true;
+}
+
+static bool
+json_object_get_safe_double(JsonObject *obj, const char *member, double *out_val)
+{
+  if (!json_object_has_member(obj, member))
+    return false;
+
+  return json_node_get_safe_double(json_object_get_member(obj, member), out_val);
 }
 
 static bool
@@ -1367,6 +1850,125 @@ deserialize_action(JsonObject *act_obj, CbAction *out_action)
 }
 
 static void
+deserialize_gyro(JsonObject *mapping_obj, CbGyroConfig *gyro)
+{
+  JsonObject *obj = json_object_get_safe_object(mapping_obj, "gyro");
+  if (obj == NULL)
+    return;
+
+  const char *mode_str = json_object_get_safe_string(obj, "mode");
+  CbGyroMode mode;
+  if (mode_str != NULL && gyro_mode_from_string(mode_str, &mode))
+    gyro->mode = mode;
+
+  const char *act_str = json_object_get_safe_string(obj, "activation_input");
+  CbInputId act_id;
+  if (act_str != NULL && cb_input_id_from_string(act_str, &act_id) &&
+      cb_input_id_is_valid_gyro_activation(act_id)) {
+    gyro->activation_input = act_id;
+  }
+
+  const char *axis_str = json_object_get_safe_string(obj, "h_axis");
+  CbGyroHorizontalAxis axis;
+  if (axis_str != NULL && gyro_axis_from_string(axis_str, &axis))
+    gyro->h_axis = axis;
+
+  double val;
+  if (json_object_get_safe_double(obj, "hold_delay_override_ms", &val) && val > 0.0)
+    gyro->hold_delay_override_ms = val;
+  if (json_object_get_safe_double(obj, "sensitivity", &val))
+    gyro->sensitivity = val;
+  if (json_object_get_safe_double(obj, "deadzone_dps", &val))
+    gyro->deadzone_dps = val;
+
+  bool bval;
+  if (json_object_get_safe_bool(obj, "invert_x", &bval))
+    gyro->invert_x = bval;
+  if (json_object_get_safe_bool(obj, "invert_y", &bval))
+    gyro->invert_y = bval;
+
+  cb_gyro_config_normalize(gyro);
+}
+
+static void
+deserialize_tilt(JsonObject *mapping_obj, CbTiltConfig *tilt)
+{
+  JsonObject *obj = json_object_get_safe_object(mapping_obj, "tilt");
+  if (obj == NULL)
+    return;
+
+  const char *act_str = json_object_get_safe_string(obj, "activation");
+  CbTiltActivation act;
+  if (act_str != NULL && tilt_activation_from_string(act_str, &act)) {
+    tilt->activation = act;
+  } else {
+    /* Legacy boolean "enabled" fallback */
+    bool bval = false;
+    if (json_object_get_safe_bool(obj, "enabled", &bval))
+      tilt->activation = bval ? CB_TILT_ACTIVATION_ALWAYS : CB_TILT_ACTIVATION_OFF;
+  }
+
+  const char *btn_str = json_object_get_safe_string(obj, "activation_input");
+  CbInputId btn_id;
+  if (btn_str != NULL && cb_input_id_from_string(btn_str, &btn_id) &&
+      cb_input_id_is_valid_gyro_activation(btn_id)) {
+    tilt->activation_input = btn_id;
+  }
+
+  const char *style_str = json_object_get_safe_string(obj, "style");
+  CbTiltStyle style;
+  if (style_str != NULL && tilt_style_from_string(style_str, &style))
+    tilt->style = style;
+
+  double val;
+  if (json_object_get_safe_double(obj, "hold_delay_override_ms", &val) && val > 0.0)
+    tilt->hold_delay_override_ms = val;
+  if (json_object_get_safe_double(obj, "threshold_deg", &val))
+    tilt->threshold_deg = val;
+  if (json_object_get_safe_double(obj, "flick_speed_dps", &val))
+    tilt->flick_speed_dps = val;
+
+  JsonArray *arr = json_object_get_safe_array(obj, "neutral");
+  if (arr != NULL && json_array_get_length(arr) == 3) {
+    double vec[3];
+    if (json_node_get_safe_double(json_array_get_element(arr, 0), &vec[0]) &&
+        json_node_get_safe_double(json_array_get_element(arr, 1), &vec[1]) &&
+        json_node_get_safe_double(json_array_get_element(arr, 2), &vec[2])) {
+      tilt->neutral[0] = vec[0];
+      tilt->neutral[1] = vec[1];
+      tilt->neutral[2] = vec[2];
+    }
+  }
+
+  cb_tilt_config_normalize(tilt);
+}
+
+static void
+deserialize_touchpad(JsonObject *mapping_obj, CbTouchpadConfig *tp)
+{
+  JsonObject *obj = json_object_get_safe_object(mapping_obj, "touchpad");
+  if (obj == NULL)
+    return;
+
+  const char *mode_str = json_object_get_safe_string(obj, "mode");
+  CbTouchpadMode mode;
+  if (mode_str != NULL && touchpad_mode_from_string(mode_str, &mode))
+    tp->mode = mode;
+
+  double val;
+  if (json_object_get_safe_double(obj, "sensitivity", &val))
+    tp->sensitivity = val;
+
+  bool bval;
+  if (json_object_get_safe_bool(obj, "invert_x", &bval))
+    tp->invert_x = bval;
+  if (json_object_get_safe_bool(obj, "invert_y", &bval))
+    tp->invert_y = bval;
+
+  cb_touchpad_config_normalize(tp);
+}
+
+static void
 deserialize_stick(JsonObject *sticks_obj, const char *member, CbStickConfig *stick)
 {
   JsonObject *obj = json_object_get_safe_object(sticks_obj, member);
@@ -1441,6 +2043,10 @@ cb_app_config_load_from_file(CbAppConfig *cfg,
       deserialize_stick(sticks_obj, "left", &tmp->mapping.sticks[CB_STICK_LEFT]);
       deserialize_stick(sticks_obj, "right", &tmp->mapping.sticks[CB_STICK_RIGHT]);
     }
+
+    deserialize_gyro(mapping_obj, &tmp->mapping.gyro);
+    deserialize_tilt(mapping_obj, &tmp->mapping.tilt);
+    deserialize_touchpad(mapping_obj, &tmp->mapping.touchpad);
 
     JsonObject *bindings_obj = json_object_get_safe_object(mapping_obj, "bindings");
     if (bindings_obj != NULL) {

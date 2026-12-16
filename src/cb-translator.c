@@ -446,6 +446,14 @@ cb_translator_update(CbTranslator *self,
 
   self->mouse_vx = isfinite(state->mouse_vx) ? state->mouse_vx : 0.0;
   self->mouse_vy = isfinite(state->mouse_vy) ? state->mouse_vy : 0.0;
+
+  /* Immediate relative pointer delta (e.g. Trackpad Mouse finger movement) */
+  double pdx = isfinite(state->pointer_dx) ? state->pointer_dx : 0.0;
+  double pdy = isfinite(state->pointer_dy) ? state->pointer_dy : 0.0;
+  if ((fabs(pdx) > 1e-4 || fabs(pdy) > 1e-4) &&
+      self->sink.send_pointer_motion != NULL) {
+    self->sink.send_pointer_motion(self->sink_user_data, pdx, pdy);
+  }
 }
 
 void

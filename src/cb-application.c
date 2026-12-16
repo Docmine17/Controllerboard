@@ -26,6 +26,7 @@ struct _CbApplication {
   CbProcessedInputState processed_state;
   CbTranslator translator;
   bool translation_paused;
+  bool sensor_preview_active;
 
   guint tick_source_id;
   int64_t last_tick_us;
@@ -68,6 +69,30 @@ is_translation_running(CbApplication *self)
          !self->translation_paused;
 }
 
+static void
+sync_sensor_demand(CbApplication *self)
+{
+  if (self->gamepad_manager == NULL || self->config == NULL)
+    return;
+
+  const CbMappingConfig *m = &self->config->mapping;
+  bool tilt_on = cb_tilt_config_is_enabled(&m->tilt);
+  bool want_gyro = (m->gyro.mode != CB_GYRO_MODE_OFF) ||
+                   (tilt_on && m->tilt.style == CB_TILT_STYLE_FLICK) ||
+                   self->sensor_preview_active;
+  bool want_accel = tilt_on ||
+                    self->sensor_preview_active ||
+                    (m->gyro.mode != CB_GYRO_MODE_OFF &&
+                     m->gyro.h_axis == CB_GYRO_AXIS_COMBINED);
+  bool want_touchpad = (m->touchpad.mode != CB_TOUCHPAD_MODE_OFF) ||
+                       self->sensor_preview_active;
+
+  cb_gamepad_manager_set_sensor_demand(self->gamepad_manager,
+                                       want_gyro,
+                                       want_accel,
+                                       want_touchpad);
+}
+
 static gboolean
 on_translation_tick(gpointer user_data)
 {
@@ -81,6 +106,15 @@ on_translation_tick(gpointer user_data)
                     ? (double)(now_us - self->last_tick_us) / 1e6
                     : 0.0;
   self->last_tick_us = now_us;
+
+  if (cb_input_processor_expire_pulses(&self->processed_state, now_us)) {
+    cb_translator_update(&self->translator,
+                         &self->config->mapping,
+                         &self->processed_state);
+    CbWindow *win = get_cb_window(self);
+    if (win != NULL)
+      cb_window_set_processed_state(win, &self->processed_state);
+  }
 
   cb_translator_tick(&self->translator, dt_sec, &self->config->mapping);
   sync_latched_ui(self);
@@ -293,6 +327,7 @@ cb_application_startup(GApplication *app)
                                                "state-updated",
                                                G_CALLBACK(on_gamepad_state_updated),
                                                self);
+  sync_sensor_demand(self);
   cb_gamepad_manager_start(self->gamepad_manager);
 }
 
@@ -420,6 +455,14 @@ cb_application_get_processed_state(CbApplication *self)
 }
 
 void
+cb_application_get_latched_state(CbApplication *self,
+                                 bool out_latched[CB_INPUT_COUNT])
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+  cb_translator_get_latched(&self->translator, out_latched);
+}
+
+void
 cb_application_set_translation_enabled(CbApplication *self,
                                        bool enabled,
                                        GtkWindow *parent_window)
@@ -459,6 +502,17 @@ cb_application_set_translation_paused(CbApplication *self, bool paused)
 }
 
 void
+cb_application_set_sensor_preview_active(CbApplication *self, bool active)
+{
+  g_return_if_fail(CB_IS_APPLICATION(self));
+  if (self->sensor_preview_active == active)
+    return;
+
+  self->sensor_preview_active = active;
+  sync_sensor_demand(self);
+}
+
+void
 cb_application_release_all_inputs(CbApplication *self)
 {
   g_return_if_fail(CB_IS_APPLICATION(self));
@@ -473,13 +527,50 @@ cb_application_notify_mapping_changed(CbApplication *self)
   if (self->config == NULL || self->gamepad_manager == NULL)
     return;
 
-  /* Re-evaluate immediately (prev = NULL prevents stale hysteresis) */
+  sync_sensor_demand(self);
+
+  /* Re-evaluate immediately with clean hysteresis while preserving Gyro Toggle,
+   * cached gravity, and Split Click side-lock, and zeroing trackpad deltas. */
+  CbProcessedInputState prev_clean;
+  memset(&prev_clean, 0, sizeof(prev_clean));
+  prev_clean.gyro_toggled = self->processed_state.gyro_toggled;
+  prev_clean.gyro_act_down = self->processed_state.gyro_act_down;
+  prev_clean.gyro_act_press_us = self->processed_state.gyro_act_press_us;
+  prev_clean.gravity[0] = self->processed_state.gravity[0];
+  prev_clean.gravity[1] = self->processed_state.gravity[1];
+  prev_clean.gravity[2] = self->processed_state.gravity[2];
+  prev_clean.gravity_valid = self->processed_state.gravity_valid;
+  prev_clean.filtered_accel[0] = self->processed_state.filtered_accel[0];
+  prev_clean.filtered_accel[1] = self->processed_state.filtered_accel[1];
+  prev_clean.filtered_accel[2] = self->processed_state.filtered_accel[2];
+  prev_clean.filtered_accel_valid = self->processed_state.filtered_accel_valid;
+  prev_clean.tilt_active = self->processed_state.tilt_active;
+  prev_clean.tilt_toggled = self->processed_state.tilt_toggled;
+  prev_clean.tilt_act_down = self->processed_state.tilt_act_down;
+  prev_clean.tilt_act_press_us = self->processed_state.tilt_act_press_us;
+  prev_clean.tilt_dynamic_neutral[0] = self->processed_state.tilt_dynamic_neutral[0];
+  prev_clean.tilt_dynamic_neutral[1] = self->processed_state.tilt_dynamic_neutral[1];
+  prev_clean.tilt_dynamic_neutral[2] = self->processed_state.tilt_dynamic_neutral[2];
+  prev_clean.tilt_dynamic_neutral_valid = self->processed_state.tilt_dynamic_neutral_valid;
+  prev_clean.last_timestamp_us = self->processed_state.last_timestamp_us;
+  prev_clean.flick_active_dir = self->processed_state.flick_active_dir;
+  prev_clean.flick_pulse_until_us = self->processed_state.flick_pulse_until_us;
+  prev_clean.flick_cooldown_until_us = self->processed_state.flick_cooldown_until_us;
+  if (self->config->mapping.touchpad.mode == CB_TOUCHPAD_MODE_SPLIT_CLICK) {
+    prev_clean.active[CB_INPUT_TOUCHPAD_LEFT] =
+      self->processed_state.active[CB_INPUT_TOUCHPAD_LEFT];
+    prev_clean.active[CB_INPUT_TOUCHPAD_RIGHT] =
+      self->processed_state.active[CB_INPUT_TOUCHPAD_RIGHT];
+  }
+
   const CbRawGamepadState *raw =
     cb_gamepad_manager_get_last_state(self->gamepad_manager);
   cb_input_processor_process(&self->config->mapping,
                              raw,
-                             NULL,
+                             &prev_clean,
                              &self->processed_state);
+  self->processed_state.pointer_dx = 0.0;
+  self->processed_state.pointer_dy = 0.0;
 
   if (is_translation_running(self)) {
     cb_translator_update(&self->translator,

@@ -38,6 +38,27 @@
 #define CB_HOLD_DELAY_MAX 2000.0
 #define CB_HOLD_DELAY_DEFAULT 350.0
 
+#define CB_GYRO_SENSITIVITY_MIN 0.5
+#define CB_GYRO_SENSITIVITY_MAX 25.0
+#define CB_GYRO_SENSITIVITY_DEFAULT 5.0
+#define CB_GYRO_PX_PER_RAD_UNIT 100.0
+
+#define CB_GYRO_DEADZONE_MIN 0.0
+#define CB_GYRO_DEADZONE_MAX 20.0
+#define CB_GYRO_DEADZONE_DEFAULT 2.0
+
+#define CB_TILT_THRESHOLD_MIN 10.0
+#define CB_TILT_THRESHOLD_MAX 60.0
+#define CB_TILT_THRESHOLD_DEFAULT 25.0
+
+#define CB_TILT_FLICK_SPEED_MIN 80.0
+#define CB_TILT_FLICK_SPEED_MAX 450.0
+#define CB_TILT_FLICK_SPEED_DEFAULT 180.0
+
+#define CB_TOUCHPAD_SENSITIVITY_MIN 200.0
+#define CB_TOUCHPAD_SENSITIVITY_MAX 4000.0
+#define CB_TOUCHPAD_SENSITIVITY_DEFAULT 1200.0
+
 #define CB_COMBO_MAX_ITEMS 6
 #define CB_MACRO_MAX_STEPS 32
 #define CB_MACRO_STEP_DELAY_MAX_MS 10000
@@ -78,8 +99,37 @@ typedef enum {
   CB_INPUT_RSTICK_DOWN,
   CB_INPUT_RSTICK_LEFT,
   CB_INPUT_RSTICK_RIGHT,
+  CB_INPUT_STANDARD_COUNT,
+
+  /* SDL3 extra physical buttons (discovered via SDL_GamepadHasButton) */
+  CB_INPUT_TOUCHPAD = CB_INPUT_STANDARD_COUNT,
+  CB_INPUT_MISC1,
+  CB_INPUT_L_PADDLE1,
+  CB_INPUT_R_PADDLE1,
+  CB_INPUT_L_PADDLE2,
+  CB_INPUT_R_PADDLE2,
+  CB_INPUT_MISC2,
+  CB_INPUT_MISC3,
+  CB_INPUT_MISC4,
+  CB_INPUT_MISC5,
+  CB_INPUT_MISC6,
+
+  /* Touchpad Split Click virtual halves */
+  CB_INPUT_TOUCHPAD_LEFT,
+  CB_INPUT_TOUCHPAD_RIGHT,
+
+  /* Accelerometer 4-way Tilt virtual directions */
+  CB_INPUT_TILT_LEFT,
+  CB_INPUT_TILT_RIGHT,
+  CB_INPUT_TILT_FORWARD,
+  CB_INPUT_TILT_BACK,
+
   CB_INPUT_COUNT,
 } CbInputId;
+
+#define CB_INPUT_EXTRA_FIRST CB_INPUT_TOUCHPAD
+#define CB_INPUT_EXTRA_LAST  CB_INPUT_MISC6
+#define CB_INPUT_EXTRA_COUNT ((CB_INPUT_EXTRA_LAST - CB_INPUT_EXTRA_FIRST) + 1)
 
 typedef enum {
   CB_STICK_LEFT = 0,
@@ -176,11 +226,75 @@ typedef struct {
   double mouse_curve;
 } CbStickConfig;
 
+typedef enum {
+  CB_GYRO_MODE_OFF = 0,
+  CB_GYRO_MODE_ALWAYS,
+  CB_GYRO_MODE_HOLD,
+  CB_GYRO_MODE_LONG_PRESS,
+  CB_GYRO_MODE_TOGGLE,
+} CbGyroMode;
+
+typedef enum {
+  CB_GYRO_AXIS_COMBINED = 0,
+  CB_GYRO_AXIS_YAW,
+  CB_GYRO_AXIS_ROLL,
+} CbGyroHorizontalAxis;
+
+typedef struct {
+  CbGyroMode mode;
+  CbInputId activation_input;
+  double hold_delay_override_ms; /* 0.0 = inherit global hold_delay_ms (Long Press mode) */
+  CbGyroHorizontalAxis h_axis;
+  double sensitivity;
+  double deadzone_dps;
+  bool invert_x;
+  bool invert_y;
+} CbGyroConfig;
+
+typedef enum {
+  CB_TILT_ACTIVATION_OFF = 0,
+  CB_TILT_ACTIVATION_ALWAYS,
+  CB_TILT_ACTIVATION_HOLD,
+  CB_TILT_ACTIVATION_LONG_PRESS,
+  CB_TILT_ACTIVATION_TOGGLE,
+} CbTiltActivation;
+
+typedef enum {
+  CB_TILT_STYLE_CONTINUOUS = 0,
+  CB_TILT_STYLE_FLICK,
+} CbTiltStyle;
+
+typedef struct {
+  CbTiltActivation activation;
+  CbInputId activation_input;
+  double hold_delay_override_ms; /* 0.0 = inherit global hold_delay_ms (Long Press mode) */
+  CbTiltStyle style;
+  double threshold_deg;
+  double flick_speed_dps;
+  double neutral[3];
+} CbTiltConfig;
+
+typedef enum {
+  CB_TOUCHPAD_MODE_OFF = 0,
+  CB_TOUCHPAD_MODE_MOUSE,
+  CB_TOUCHPAD_MODE_SPLIT_CLICK,
+} CbTouchpadMode;
+
+typedef struct {
+  CbTouchpadMode mode;
+  double sensitivity;
+  bool invert_x;
+  bool invert_y;
+} CbTouchpadConfig;
+
 typedef struct {
   CbAction bindings[CB_INPUT_COUNT];
   CbAction hold_bindings[CB_INPUT_COUNT];
   double hold_delay_overrides_ms[CB_INPUT_COUNT]; /* 0.0 = inherit global hold_delay_ms */
   CbStickConfig sticks[CB_STICK_COUNT];
+  CbGyroConfig gyro;
+  CbTiltConfig tilt;
+  CbTouchpadConfig touchpad;
   double trigger_threshold;
   double scroll_rate;
   double scroll_repeat_delay_ms;
@@ -216,10 +330,26 @@ const char *cb_input_id_to_string(CbInputId input);
 bool cb_input_id_from_string(const char *str, CbInputId *out_input);
 const char *cb_input_id_get_display_name(CbControllerLayout layout, CbInputId input);
 const char *cb_controller_layout_to_string(CbControllerLayout layout);
+bool cb_input_id_is_extra_button(CbInputId input);
+bool cb_input_id_is_tilt(CbInputId input);
+bool cb_input_id_is_valid_gyro_activation(CbInputId input);
 
 /* Mapping operations */
 void cb_stick_config_set_defaults(CbStickConfig *stick);
 void cb_stick_config_normalize(CbStickConfig *stick);
+
+void cb_gyro_config_set_defaults(CbGyroConfig *gyro);
+void cb_gyro_config_normalize(CbGyroConfig *gyro);
+double cb_mapping_config_get_effective_gyro_hold_delay_ms(const CbMappingConfig *mapping);
+
+void cb_tilt_config_set_defaults(CbTiltConfig *tilt);
+void cb_tilt_config_normalize(CbTiltConfig *tilt);
+void cb_tilt_config_set_neutral(CbTiltConfig *tilt, const double vec[3]);
+bool cb_tilt_config_is_enabled(const CbTiltConfig *tilt);
+double cb_mapping_config_get_effective_tilt_hold_delay_ms(const CbMappingConfig *mapping);
+
+void cb_touchpad_config_set_defaults(CbTouchpadConfig *touchpad);
+void cb_touchpad_config_normalize(CbTouchpadConfig *touchpad);
 
 void cb_mapping_config_reset(CbMappingConfig *mapping);
 bool cb_mapping_config_set_binding(CbMappingConfig *mapping,

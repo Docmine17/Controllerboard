@@ -1353,9 +1353,9 @@ cb_controller_view_set_input_state(CbControllerView *self,
   CbProcessedInputState zero = {0};
   const CbProcessedInputState *next = (state != NULL) ? state : &zero;
 
-  /* Guard against idle 125 Hz redraw churn when visible state is unchanged */
+  /* Guard against idle 125 Hz redraw churn when visible SVG state is unchanged */
   bool changed = false;
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+  for (int i = 0; i < CB_INPUT_STANDARD_COUNT; i++) {
     if (self->input_state.active[i] != next->active[i]) {
       changed = true;
       break;
@@ -1393,7 +1393,7 @@ cb_controller_view_set_latched_state(CbControllerView *self,
   g_return_if_fail(CB_IS_CONTROLLER_VIEW(self));
 
   bool changed = false;
-  for (int i = 0; i < CB_INPUT_COUNT; i++) {
+  for (int i = 0; i < CB_INPUT_STANDARD_COUNT; i++) {
     bool v = (latched != NULL) ? latched[i] : false;
     if (self->latched_state[i] != v) {
       self->latched_state[i] = v;
